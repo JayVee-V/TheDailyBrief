@@ -87,7 +87,8 @@ final class EditionEngine {
         // A newspaper does not reprint yesterday's story. Seed the permanent
         // shown-history from the last v0.4.1 cache, then exclude anything that
         // has already appeared in a completed edition.
-        SettingsStore.rememberShownStories(context, SettingsStore.loadStoryCache(context));
+        List<Story> previous = SettingsStore.loadStoryCache(context);
+        SettingsStore.rememberShownStories(context, previous);
         Set<String> shownStories = SettingsStore.loadShownStoryKeys(context);
         for (Story s : gathered) {
             if (!StoryFilter.keep(context, s)) continue;
@@ -96,7 +97,7 @@ final class EditionEngine {
             s.cached = false;
             String key = normalize(s.title);
             if (key.isEmpty() || !exactSeen.add(key)) continue;
-            if (SettingsStore.wasStoryShown(shownStories, s)) continue;
+            if (SettingsStore.wasStoryShown(shownStories, s) || SavedNews.moved(context, s.url)) continue;
             poolStories.add(s);
         }
 
@@ -105,12 +106,21 @@ final class EditionEngine {
         report(listener, "Choosing the strongest mix…", 89);
 
         report(listener, "Building your Daily Brief…", 96);
-        String html = EditionBuilder.build(loc, weather, selected, weatherFresh, now, SettingsStore.theme(context));
-        SettingsStore.writeCachedEdition(context, html);
-        if (!selected.isEmpty()) {
-            SettingsStore.saveStoryCache(context, selected);
-            SettingsStore.rememberShownStories(context, selected);
+        long lastRefresh = SettingsStore.lastRefresh(context);
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        boolean sameDay = lastRefresh > 0
+            && java.time.Instant.ofEpochMilli(lastRefresh).atZone(zone).toLocalDate()
+                .equals(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate());
+        List<Story> edition = new ArrayList<>();
+        if (sameDay && !previous.isEmpty() && SettingsStore.readCachedEdition(context)
+                .contains("<!--news:" + SavedNews.marker(previous.get(0).url) + "-->")) {
+            edition.addAll(previous);
         }
+        edition.addAll(selected);
+        String html = EditionBuilder.build(loc, weather, edition, weatherFresh, now, SettingsStore.theme(context));
+        SettingsStore.writeCachedEdition(context, html);
+        SettingsStore.saveStoryCache(context, edition);
+        SettingsStore.rememberShownStories(context, selected);
         SettingsStore.setLastRefresh(context, now);
         report(listener, "Edition ready", 100);
 

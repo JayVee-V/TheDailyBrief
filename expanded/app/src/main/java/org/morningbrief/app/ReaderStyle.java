@@ -35,11 +35,15 @@ final class ReaderStyle {
         v.setOnClickListener(w->run.run());return v;
     }
     View card(String source,String title,String summary,boolean lead,String first,Runnable read,String second,Runnable other){
+        return card(source, title, summary, lead, lead ? 27 : 20, first, read, second, other);
+    }
+
+    View card(String source,String title,String summary,boolean lead,int headlineSize,String first,Runnable read,String second,Runnable other){
         LinearLayout card=new LinearLayout(context);card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16),dp(14),dp(16),dp(14));card.setBackground(surface(panel,14,false));
         TextView eyebrow=text((lead?"TOP STORY · ":"")+source.toUpperCase(java.util.Locale.US),11,false,muted);
         eyebrow.setTypeface(Typeface.DEFAULT,Typeface.BOLD);eyebrow.setLetterSpacing(.08f);card.addView(eyebrow);
-        TextView headline=text(title,lead?27:20,true,ink);headline.setPadding(0,dp(6),0,dp(8));card.addView(headline);
+        TextView headline=text(title,headlineSize,true,ink);headline.setPadding(0,dp(6),0,dp(8));card.addView(headline);
         if(summary!=null&&!summary.trim().isEmpty()){
             String brief=summary.length()> (lead?420:210)?summary.substring(0,lead?417:207)+"…":summary;
             TextView copy=text(brief,14,false,muted);copy.setLineSpacing(dp(2),1);copy.setPadding(0,0,0,dp(12));card.addView(copy);

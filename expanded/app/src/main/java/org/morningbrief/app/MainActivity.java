@@ -121,31 +121,35 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(background);
-        web.getSettings().setJavaScriptEnabled(false);
+        // Edition documents carry a CSP that blocks author scripts and frames.
+        // JavaScript is used for the app's in-place edition updates.
+        web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setLoadsImagesAutomatically(true);
         web.getSettings().setDomStorageEnabled(false);
         web.getSettings().setBuiltInZoomControls(false);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
-                if (uri == null) return false;
-                if ("morningbrief.local".equals(uri.getHost())) {
+                if (uri == null || !request.isForMainFrame()) return true;
+                if ("https".equals(uri.getScheme()) && "morningbrief.local".equals(uri.getHost())) {
                     if ("/save".equals(uri.getPath())) {
                         long date=0;
                         try {date=Long.parseLong(uri.getQueryParameter("date"));}catch(Exception ignored){}
                         boolean saved=SavedNews.save(MainActivity.this,uri.getQueryParameter("source"),uri.getQueryParameter("title"),
                             uri.getQueryParameter("summary"),uri.getQueryParameter("url"),date,"Local");
                         Toast.makeText(MainActivity.this,saved?"Moved to Features":"Unable to save article",Toast.LENGTH_SHORT).show();
-                        if(saved)loadCached();
+                        if (saved) updateLocalAfterSave();
                         return true;
                     }
-                    return false;
+                    return true;
                 }
+                if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) return true;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                     return true;
                 } catch (Exception e) {
-                    return false;
+                    Toast.makeText(MainActivity.this, "Unable to open article", Toast.LENGTH_SHORT).show();
+                    return true;
                 }
             }
         });
@@ -281,6 +285,35 @@ public class MainActivity extends Activity {
     }
 
     private void loadCached() {
+        showLocalEdition(localEditionHtml());
+    }
+
+    private void showLocalEdition(String html) {
+        // Apply the policy to cached editions from older app versions as well.
+        String policy = "<meta http-equiv='Content-Security-Policy' "
+            + "content=\"default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; "
+            + "base-uri 'none'; form-action 'none'\">";
+        html = html.contains("<head>") ? html.replaceFirst("<head>", "<head>" + policy)
+            : html.replaceFirst("<html>", "<html><head>" + policy + "</head>");
+        web.loadDataWithBaseURL("https://morningbrief.local/", html, "text/html", "UTF-8", null);
+    }
+
+    private void updateLocalAfterSave() {
+        String html = localEditionHtml();
+        String script = "(function(){"
+            + "const current = document.querySelector('main');"
+            + "if (location.origin !== 'https://morningbrief.local' || !current) return;"
+            + "const next = new DOMParser().parseFromString(" + org.json.JSONObject.quote(html)
+            + ", 'text/html').querySelector('main');"
+            + "if (!next) return;"
+            + "const y = window.scrollY;"
+            + "current.replaceWith(next);"
+            + "window.scrollTo(0, y);"
+            + "})();";
+        web.evaluateJavascript(script, null);
+    }
+
+    private String localEditionHtml() {
         String html = SettingsStore.readCachedEdition(this);
         // Upgrade the previous edition in place, without refetching or losing already shown stories.
         if (!html.contains("class='actions'") && html.contains("class='lead-copy'")) {
@@ -306,7 +339,17 @@ public class MainActivity extends Activity {
             String desired = SettingsStore.theme(this);
             html = html.replaceFirst("<html class='theme-(?:system|light|dark)'>", "<html class='theme-" + desired + "'>");
         }
-        web.loadDataWithBaseURL("https://morningbrief.local/", SavedNews.hideMoved(this,html), "text/html", "UTF-8", null);
+        String filteredHtml = SavedNews.hideMoved(this, html);
+        if (!filteredHtml.equals(html)) {
+            java.util.List<Story> stories = SettingsStore.loadStoryCache(this);
+            // Some older empty editions retained the previous story cache.
+            if (!stories.isEmpty() && html.contains("<!--news:" + SavedNews.marker(stories.get(0).url) + "-->")) {
+                stories.removeIf(story -> SavedNews.moved(this, story.url));
+                return EditionBuilder.build(SettingsStore.getLocation(this), SettingsStore.loadWeatherCache(this), stories,
+                    !html.contains(" · CACHED"), SettingsStore.lastRefresh(this), SettingsStore.theme(this));
+            }
+        }
+        return filteredHtml;
     }
 
     private void refresh(boolean userRequested) {
@@ -319,7 +362,7 @@ public class MainActivity extends Activity {
                         runOnUiThread(() -> showProgress(status, percent)));
                 runOnUiThread(() -> {
                     cachedSupportsTheme = true;
-                    web.loadDataWithBaseURL("https://morningbrief.local/", SavedNews.hideMoved(this,r.html), "text/html", "UTF-8", null);
+                    loadCached();
                     if (userRequested || r.failedSources > 0 || !r.weatherFresh) {
                         String msg = "Updated · " + r.storyCount + " stories";
                         if (r.failedSources > 0) msg += " · " + r.failedSources + " feed(s) unavailable";
