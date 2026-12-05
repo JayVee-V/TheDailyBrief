@@ -314,42 +314,28 @@ public class MainActivity extends Activity {
     }
 
     private String localEditionHtml() {
-        String html = SettingsStore.readCachedEdition(this);
-        // Upgrade the previous edition in place, without refetching or losing already shown stories.
-        if (!html.contains("class='actions'") && html.contains("class='lead-copy'")) {
-            try {
-                java.util.List<Story> previous=SettingsStore.loadStoryCache(this);
-                if(!previous.isEmpty()){
-                    html=EditionBuilder.build(SettingsStore.getLocation(this),SettingsStore.loadWeatherCache(this),previous,
-                        !html.contains(" · CACHED"),SettingsStore.lastRefresh(this),SettingsStore.theme(this));
-                    SettingsStore.writeCachedEdition(this,html);
-                }
-            }catch(Exception ignored){}
+        SettingsStore.LocalEdition edition = SettingsStore.readLocalEdition(this);
+        String html = edition.legacyHtml;
+        if (!edition.settingsKey.isEmpty() || !edition.stories.isEmpty()) {
+            java.util.List<Story> visible = new java.util.ArrayList<>(edition.stories);
+            visible.removeIf(story -> SavedNews.moved(this, story.url));
+            html = EditionBuilder.build(edition.location, edition.weather, visible, edition.weatherFresh,
+                edition.timestamp, SettingsStore.theme(this));
         }
-        // Rebrand cached editions without contacting sources or resetting the daily cycle.
         html = html.replace("<h1>THE MORNING BRIEF</h1>", "").replace("<h1>The Morning Brief</h1>", "");
         cachedSupportsTheme = html.contains("theme-") && html.contains("--page:");
         if (html.trim().isEmpty()) {
             boolean dark = SettingsStore.useDark(this);
             String bg = dark ? "#10110f" : "#fafaf6";
             String fg = dark ? "#f0efe8" : "#111";
-            html = "<html><meta name='viewport' content='width=device-width'><body style='font-family:serif;padding:30px;background:" + bg + ";color:" + fg + "'><h2>Local edition</h2><p>Building your first edition…</p></body></html>";
-            cachedSupportsTheme = false;
-        } else if (cachedSupportsTheme) {
-            String desired = SettingsStore.theme(this);
-            html = html.replaceFirst("<html class='theme-(?:system|light|dark)'>", "<html class='theme-" + desired + "'>");
+            return "<html><meta name='viewport' content='width=device-width'><body style='font-family:serif;padding:30px;background:"
+                + bg + ";color:" + fg + "'><h2>Local edition</h2><p>Building your first edition…</p></body></html>";
         }
-        String filteredHtml = SavedNews.hideMoved(this, html);
-        if (!filteredHtml.equals(html)) {
-            java.util.List<Story> stories = SettingsStore.loadStoryCache(this);
-            // Some older empty editions retained the previous story cache.
-            if (!stories.isEmpty() && html.contains("<!--news:" + SavedNews.marker(stories.get(0).url) + "-->")) {
-                stories.removeIf(story -> SavedNews.moved(this, story.url));
-                return EditionBuilder.build(SettingsStore.getLocation(this), SettingsStore.loadWeatherCache(this), stories,
-                    !html.contains(" · CACHED"), SettingsStore.lastRefresh(this), SettingsStore.theme(this));
-            }
+        if (cachedSupportsTheme) {
+            html = html.replaceFirst("<html class='theme-(?:system|light|dark)'>",
+                "<html class='theme-" + SettingsStore.theme(this) + "'>");
         }
-        return filteredHtml;
+        return SavedNews.hideMoved(this, html);
     }
 
     private void refresh(boolean userRequested) {

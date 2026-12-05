@@ -6,6 +6,7 @@ import android.util.Xml;
 import org.xmlpull.v1.XmlPullParser;
 
 import java.io.ByteArrayInputStream;
+import java.net.URL;
 import java.time.Instant;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
@@ -22,12 +23,20 @@ final class FeedReader {
     private static final Pattern IMG = Pattern.compile("<img[^>]+src\\s*=\\s*['\"]([^'\"]+)", Pattern.CASE_INSENSITIVE);
 
     static List<Story> read(SourceConfig source) throws Exception {
-        byte[] bytes = Net.getBytes(source.feedUrl, 1_600_000);
+        Net.Response response = Net.getResponse(source.feedUrl, 1_600_000);
+        return parse(source, response.bytes, response.url);
+    }
+
+    static List<Story> parse(SourceConfig source, byte[] bytes, URL feedUrl) throws Exception {
         XmlPullParser p = Xml.newPullParser();
-        p.setInput(new ByteArrayInputStream(bytes), "UTF-8");
+        p.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
+        p.setInput(new ByteArrayInputStream(bytes), null);
 
         List<Story> out = new ArrayList<>();
         Draft d = null;
+        int entryDepth = 0;
+        List<URL> bases = new ArrayList<>();
+        bases.add(feedUrl);
         String textTag = "";
         int event = p.getEventType();
         while (event != XmlPullParser.END_DOCUMENT) {
@@ -35,13 +44,25 @@ final class FeedReader {
             String prefix = p.getPrefix() == null ? "" : p.getPrefix();
 
             if (event == XmlPullParser.START_TAG) {
-                if ("item".equalsIgnoreCase(name) || "entry".equalsIgnoreCase(name)) {
+                URL parentBase = bases.get(bases.size() - 1);
+                String declaredBase = p.getAttributeValue("http://www.w3.org/XML/1998/namespace", "base");
+                URL base = declaredBase == null ? parentBase : resolve(parentBase, declaredBase);
+                if (base == null) base = parentBase;
+                bases.add(base);
+                if (d == null && ("item".equalsIgnoreCase(name) || "entry".equalsIgnoreCase(name))) {
                     d = new Draft();
+                    entryDepth = p.getDepth();
                 } else if (d != null) {
                     textTag = name.toLowerCase(Locale.US);
-                    if ("link".equalsIgnoreCase(name)) {
+                    if ("link".equalsIgnoreCase(name) && p.getDepth() == entryDepth + 1) {
                         String href = attr(p, "href");
-                        if (!href.trim().isEmpty()) d.url = href;
+                        String rel = attr(p, "rel");
+                        if (!href.isEmpty() && (rel.isEmpty() || "alternate".equalsIgnoreCase(rel))) {
+                            URL article = resolve(base, href);
+                            if (article != null && d.url.isEmpty()) d.url = article.toString();
+                        } else if (href.isEmpty() && rel.isEmpty()) {
+                            d.rssLink = new StringBuilder();
+                        }
                     }
                     if ("enclosure".equalsIgnoreCase(name)) {
                         String type = attr(p, "type");
@@ -58,22 +79,38 @@ final class FeedReader {
                 String txt = p.getText() == null ? "" : p.getText();
                 switch (textTag) {
                     case "title" -> d.title += txt;
-                    case "link" -> { if (d.url.trim().isEmpty()) d.url += txt; }
+                    case "link" -> { if (d.rssLink != null) d.rssLink.append(txt); }
                     case "description", "summary", "content", "encoded" -> d.summary += txt;
                     case "pubdate", "published", "updated", "date" -> d.date += txt;
                     case "source" -> d.sourceText += txt;
                 }
             } else if (event == XmlPullParser.END_TAG) {
-                if (("item".equalsIgnoreCase(name) || "entry".equalsIgnoreCase(name)) && d != null) {
+                if (d != null && p.getDepth() == entryDepth + 1 && "link".equalsIgnoreCase(name)
+                        && d.rssLink != null) {
+                    URL article = resolve(bases.get(bases.size() - 1), d.rssLink.toString());
+                    if (article != null && d.url.isEmpty()) d.url = article.toString();
+                    d.rssLink = null;
+                }
+                if (d != null && p.getDepth() == entryDepth) {
                     Story s = d.toStory(source);
                     if (s != null && googleSourceMatches(source, d.sourceText)) out.add(s);
                     d = null;
                 }
                 textTag = "";
+                bases.remove(bases.size() - 1);
             }
             event = p.next();
         }
         return out;
+    }
+
+    private static URL resolve(URL base, String value) {
+        if (value.trim().isEmpty()) return null;
+        try {
+            URL resolved = new URL(base, value.trim());
+            if ("https".equals(resolved.getProtocol()) || "http".equals(resolved.getProtocol())) return resolved;
+        } catch (java.net.MalformedURLException ignored) {}
+        return null;
     }
 
     private static boolean googleSourceMatches(SourceConfig source, String actual) {
@@ -125,6 +162,7 @@ final class FeedReader {
         String image = "";
         String date = "";
         String sourceText = "";
+        StringBuilder rssLink;
 
         Story toStory(SourceConfig source) {
             String cleanTitle = plain(title);

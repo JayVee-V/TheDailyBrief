@@ -3,6 +3,7 @@ package org.morningbrief.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.util.AtomicFile;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -65,8 +66,11 @@ final class SettingsStore {
     }
 
     static LocationInfo getLocation(Context c) {
+        return decodeLocation(prefs(c).getString(K_LOCATION, ""));
+    }
+
+    private static LocationInfo decodeLocation(String raw) {
         LocationInfo out = new LocationInfo();
-        String raw = prefs(c).getString(K_LOCATION, "");
         if (raw == null || raw.trim().isEmpty()) return out;
         try {
             JSONObject o = new JSONObject(raw);
@@ -81,23 +85,24 @@ final class SettingsStore {
         return out;
     }
 
-    static void saveLocation(Context c, LocationInfo loc) {
-        try {
-            JSONObject o = new JSONObject();
-            o.put("zip", loc.zip);
-            o.put("city", loc.city);
-            o.put("state", loc.state);
-            o.put("county", loc.county);
-            o.put("timezone", loc.timezone);
-            o.put("latitude", loc.latitude);
-            o.put("longitude", loc.longitude);
-            prefs(c).edit().putString(K_LOCATION, o.toString()).apply();
-        } catch (Exception ignored) {}
+    private static JSONObject encodeLocation(LocationInfo loc) throws org.json.JSONException {
+        JSONObject o = new JSONObject();
+        o.put("zip", loc.zip);
+        o.put("city", loc.city);
+        o.put("state", loc.state);
+        o.put("county", loc.county);
+        o.put("timezone", loc.timezone);
+        o.put("latitude", loc.latitude);
+        o.put("longitude", loc.longitude);
+        return o;
     }
 
     static List<SourceConfig> getSources(Context c) {
+        return decodeSources(prefs(c).getString(K_SOURCES, "[]"));
+    }
+
+    private static List<SourceConfig> decodeSources(String raw) {
         List<SourceConfig> out = new ArrayList<>();
-        String raw = prefs(c).getString(K_SOURCES, "[]");
         try {
             JSONArray a = new JSONArray(raw == null ? "[]" : raw);
             for (int i = 0; i < a.length(); i++) {
@@ -116,21 +121,19 @@ final class SettingsStore {
         return out;
     }
 
-    static void saveSources(Context c, List<SourceConfig> sources) {
+    private static JSONArray encodeSources(List<SourceConfig> sources) throws org.json.JSONException {
         JSONArray a = new JSONArray();
-        try {
-            for (SourceConfig s : sources) {
-                JSONObject o = new JSONObject();
-                o.put("name", s.name);
-                o.put("feedUrl", s.feedUrl);
-                o.put("homepageUrl", s.homepageUrl);
-                o.put("mode", s.mode);
-                o.put("enabled", s.enabled);
-                o.put("failures", s.failures);
-                a.put(o);
-            }
-        } catch (Exception ignored) {}
-        prefs(c).edit().putString(K_SOURCES, a.toString()).apply();
+        for (SourceConfig s : sources) {
+            JSONObject o = new JSONObject();
+            o.put("name", s.name);
+            o.put("feedUrl", s.feedUrl);
+            o.put("homepageUrl", s.homepageUrl);
+            o.put("mode", s.mode);
+            o.put("enabled", s.enabled);
+            o.put("failures", s.failures);
+            a.put(o);
+        }
+        return a;
     }
 
     static boolean includeSports(Context c) { return prefs(c).getBoolean(K_SPORTS, false); }
@@ -138,23 +141,131 @@ final class SettingsStore {
     static boolean includeOpinion(Context c) { return prefs(c).getBoolean(K_OPINION, false); }
     static boolean includeRecipes(Context c) { return prefs(c).getBoolean(K_RECIPES, false); }
 
-    static void saveFilters(Context c, boolean sports, boolean obits, boolean opinion, boolean recipes) {
-        prefs(c).edit()
-                .putBoolean(K_SPORTS, sports)
-                .putBoolean(K_OBITS, obits)
-                .putBoolean(K_OPINION, opinion)
-                .putBoolean(K_RECIPES, recipes)
-                .apply();
+    static synchronized void saveLocalSettings(Context c, LocationInfo location, List<SourceConfig> sources,
+                                               boolean sports, boolean obits, boolean opinion, boolean recipes)
+            throws org.json.JSONException {
+        prefs(c).edit().putString(K_LOCATION, encodeLocation(location).toString())
+            .putString(K_SOURCES, encodeSources(sources).toString())
+            .putBoolean(K_SPORTS, sports).putBoolean(K_OBITS, obits)
+            .putBoolean(K_OPINION, opinion).putBoolean(K_RECIPES, recipes).apply();
     }
 
-    static long lastRefresh(Context c) { return prefs(c).getLong(K_LAST_REFRESH, 0L); }
-    static void setLastRefresh(Context c, long value) { prefs(c).edit().putLong(K_LAST_REFRESH, value).apply(); }
+    static final class LocalSettings {
+        final LocationInfo location;
+        final List<SourceConfig> sources;
+        final boolean sports, obits, opinion, recipes;
+        final String key;
 
-    static File editionFile(Context c) { return new File(c.getFilesDir(), "morning-brief.html"); }
+        LocalSettings(Context c) {
+            location = getLocation(c);
+            sources = getSources(c);
+            sports = includeSports(c);
+            obits = includeObits(c);
+            opinion = includeOpinion(c);
+            recipes = includeRecipes(c);
+            JSONArray enabled = new JSONArray();
+            for (SourceConfig source : sources) {
+                if (source.enabled) {
+                    enabled.put(new JSONArray().put(source.name).put(source.feedUrl)
+                        .put(source.homepageUrl).put(source.mode));
+                }
+            }
+            key = new JSONArray().put(location.zip).put(Double.toString(location.latitude)).put(Double.toString(location.longitude))
+                .put(enabled).put(sports).put(obits).put(opinion).put(recipes).toString();
+        }
+    }
 
-    static String readCachedEdition(Context c) {
+    static synchronized LocalSettings localSettings(Context c) {
+        return new LocalSettings(c);
+    }
+
+    static List<SourceConfig> fetchSources(Context c, LocalSettings settings) {
+        SharedPreferences p = prefs(c);
+        if (settings.key.equals(p.getString("local_feed_settings", ""))) {
+            return decodeSources(p.getString("local_feed_state", "[]"));
+        }
+        return FeedDiscovery.mergePreferredSources(settings.location, settings.sources);
+    }
+
+    static synchronized void saveFeedState(Context c, LocalSettings settings, List<SourceConfig> sources)
+            throws org.json.JSONException {
+        if (settings.key.equals(localSettings(c).key)) {
+            prefs(c).edit().putString("local_feed_settings", settings.key)
+                .putString("local_feed_state", encodeSources(sources).toString()).apply();
+        }
+    }
+
+    static long lastRefresh(Context c) {
+        return readLocalEdition(c).timestamp;
+    }
+
+    static final class LocalEdition {
+        final LocationInfo location;
+        final List<Story> stories;
+        final WeatherData weather;
+        final boolean weatherFresh;
+        final long timestamp;
+        final String settingsKey;
+        final String legacyHtml;
+
+        LocalEdition(LocationInfo location, List<Story> stories, WeatherData weather,
+                     boolean weatherFresh, long timestamp, String settingsKey, String legacyHtml) {
+            this.location = location;
+            this.stories = stories;
+            this.weather = weather;
+            this.weatherFresh = weatherFresh;
+            this.timestamp = timestamp;
+            this.settingsKey = settingsKey;
+            this.legacyHtml = legacyHtml;
+        }
+    }
+
+    static AtomicFile localEditionFile(Context c) {
+        return new AtomicFile(new File(c.getFilesDir(), "local-edition.json"));
+    }
+
+    static synchronized LocalEdition readLocalEdition(Context c) {
         try {
-            File f = editionFile(c);
+            JSONObject root = new JSONObject(new String(localEditionFile(c).readFully(), StandardCharsets.UTF_8));
+            return new LocalEdition(decodeLocation(root.getJSONObject("location").toString()),
+                decodeStories(root.getJSONArray("stories")), decodeWeather(root.getJSONObject("weather")),
+                root.getBoolean("weatherFresh"), root.getLong("timestamp"), root.getString("settingsKey"), "");
+        } catch (Exception e) {
+            // The old cache remains readable until the first successful snapshot write.
+            String html = readLegacyEdition(c);
+            List<Story> stories = decodeStories(prefs(c).getString("story_cache", "[]"));
+            if (!stories.isEmpty() && html.contains("<!--news:")
+                    && !html.contains("<!--news:" + SavedNews.marker(stories.get(0).url) + "-->")) {
+                stories.clear();
+            }
+            if (!html.contains("class='lead-copy'")) stories.clear();
+            return new LocalEdition(getLocation(c), stories, loadLegacyWeather(c),
+                !html.contains(" · CACHED"), prefs(c).getLong(K_LAST_REFRESH, 0L), "", html);
+        }
+    }
+
+    static synchronized void saveLocalEdition(Context c, LocalEdition edition) throws Exception {
+        if (!edition.settingsKey.equals(localSettings(c).key)) {
+            throw new IllegalStateException("Local settings changed during refresh. Update the edition again.");
+        }
+        JSONObject root = new JSONObject().put("location", encodeLocation(edition.location))
+            .put("stories", encodeStories(edition.stories)).put("weather", encodeWeather(edition.weather))
+            .put("weatherFresh", edition.weatherFresh).put("timestamp", edition.timestamp)
+            .put("settingsKey", edition.settingsKey);
+        AtomicFile file = localEditionFile(c);
+        FileOutputStream output = file.startWrite();
+        try {
+            output.write(root.toString().getBytes(StandardCharsets.UTF_8));
+            file.finishWrite(output);
+        } catch (Exception e) {
+            file.failWrite(output);
+            throw e;
+        }
+    }
+
+    private static String readLegacyEdition(Context c) {
+        try {
+            File f = new File(c.getFilesDir(), "morning-brief.html");
             if (!f.exists()) return "";
             try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] buf = new byte[8192];
@@ -167,37 +278,33 @@ final class SettingsStore {
         }
     }
 
-    static void writeCachedEdition(Context c, String html) throws Exception {
-        try (FileOutputStream out = new FileOutputStream(editionFile(c))) {
-            out.write(html.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    static void saveStoryCache(Context c, List<Story> stories) {
+    private static JSONArray encodeStories(List<Story> stories) throws org.json.JSONException {
         JSONArray a = new JSONArray();
-        try {
-            for (Story st : stories) {
-                JSONObject o = new JSONObject();
-                o.put("source", st.source);
-                o.put("sourceMode", st.sourceMode);
-                o.put("title", st.title);
-                o.put("url", st.url);
-                o.put("summary", st.summary);
-                o.put("imageUrl", st.imageUrl);
-                o.put("publishedEpoch", st.publishedEpoch);
-                o.put("editorialScore", st.editorialScore);
-                o.put("topic", st.topic);
-                o.put("section", st.section);
-                a.put(o);
-            }
-            prefs(c).edit().putString("story_cache", a.toString()).apply();
-        } catch (Exception ignored) {}
+        for (Story st : stories) {
+            JSONObject o = new JSONObject();
+            o.put("source", st.source);
+            o.put("sourceMode", st.sourceMode);
+            o.put("title", st.title);
+            o.put("url", st.url);
+            o.put("summary", st.summary);
+            o.put("imageUrl", st.imageUrl);
+            o.put("publishedEpoch", st.publishedEpoch);
+            o.put("editorialScore", st.editorialScore);
+            o.put("topic", st.topic);
+            o.put("section", st.section);
+            a.put(o);
+        }
+        return a;
     }
 
-    static List<Story> loadStoryCache(Context c) {
+    private static List<Story> decodeStories(String raw) {
+        try { return decodeStories(new JSONArray(raw)); }
+        catch (org.json.JSONException e) { return new ArrayList<>(); }
+    }
+
+    private static List<Story> decodeStories(JSONArray a) {
         List<Story> out = new ArrayList<>();
         try {
-            JSONArray a = new JSONArray(prefs(c).getString("story_cache", "[]"));
             for (int i = 0; i < a.length(); i++) {
                 JSONObject o = a.optJSONObject(i);
                 if (o == null) continue;
@@ -285,34 +392,32 @@ final class SettingsStore {
         return s.isEmpty() ? "" : "t:" + s;
     }
 
-    static void saveWeatherCache(Context c, WeatherData w) {
-        if (w == null || !w.available) return;
-        try {
-            JSONObject root = new JSONObject();
-            root.put("label", w.label);
-            JSONArray hours = new JSONArray();
-            for (WeatherData.Hour h : w.hours) {
-                JSONObject o = new JSONObject();
-                o.put("label", h.label); o.put("temp", h.temp); o.put("feelsLike", h.feelsLike); o.put("rain", h.rain); o.put("condition", h.condition);
-                hours.put(o);
-            }
-            JSONArray days = new JSONArray();
-            for (WeatherData.Day d : w.days) {
-                JSONObject o = new JSONObject();
-                o.put("label", d.label); o.put("high", d.high); o.put("low", d.low); o.put("rain", d.rain); o.put("condition", d.condition);
-                days.put(o);
-            }
-            root.put("hours", hours); root.put("days", days); root.put("saved", System.currentTimeMillis());
-            prefs(c).edit().putString("weather_cache", root.toString()).apply();
-        } catch (Exception ignored) {}
+    private static JSONObject encodeWeather(WeatherData w) throws org.json.JSONException {
+        JSONObject root = new JSONObject();
+        root.put("label", w.label);
+        JSONArray hours = new JSONArray();
+        for (WeatherData.Hour h : w.hours) {
+            JSONObject o = new JSONObject();
+            o.put("label", h.label); o.put("temp", h.temp); o.put("feelsLike", h.feelsLike); o.put("rain", h.rain); o.put("condition", h.condition);
+            hours.put(o);
+        }
+        JSONArray days = new JSONArray();
+        for (WeatherData.Day d : w.days) {
+            JSONObject o = new JSONObject();
+            o.put("label", d.label); o.put("high", d.high); o.put("low", d.low); o.put("rain", d.rain); o.put("condition", d.condition);
+            days.put(o);
+        }
+        return root.put("hours", hours).put("days", days);
     }
 
-    static WeatherData loadWeatherCache(Context c) {
+    private static WeatherData loadLegacyWeather(Context c) {
+        try { return decodeWeather(new JSONObject(prefs(c).getString("weather_cache", ""))); }
+        catch (org.json.JSONException e) { return new WeatherData(); }
+    }
+
+    private static WeatherData decodeWeather(JSONObject root) {
         WeatherData w = new WeatherData();
         try {
-            String raw = prefs(c).getString("weather_cache", "");
-            if (raw == null || raw.trim().isEmpty()) return w;
-            JSONObject root = new JSONObject(raw);
             w.label = root.optString("label", "WEATHER");
             JSONArray hours = root.optJSONArray("hours");
             if (hours != null) for (int i = 0; i < hours.length(); i++) {

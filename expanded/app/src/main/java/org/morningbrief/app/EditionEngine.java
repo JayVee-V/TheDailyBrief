@@ -20,7 +20,6 @@ final class EditionEngine {
     }
 
     static final class Result {
-        String html;
         int storyCount;
         int failedSources;
         boolean weatherFresh;
@@ -31,9 +30,10 @@ final class EditionEngine {
     }
 
     static synchronized Result refresh(Context context, ProgressListener listener) throws Exception {
-        LocationInfo loc = SettingsStore.getLocation(context);
-        List<SourceConfig> sources = FeedDiscovery.mergePreferredSources(loc, SettingsStore.getSources(context));
-        SettingsStore.saveSources(context, sources);
+        SettingsStore.LocalSettings settings = SettingsStore.localSettings(context);
+        SettingsStore.LocalEdition previousEdition = SettingsStore.readLocalEdition(context);
+        LocationInfo loc = settings.location;
+        List<SourceConfig> sources = SettingsStore.fetchSources(context, settings);
         if (sources.isEmpty()) throw new Exception("No news sources selected");
 
         report(listener, "Updating weather…", 4);
@@ -41,9 +41,8 @@ final class EditionEngine {
         boolean weatherFresh = true;
         try {
             weather = WeatherService.fetch(loc);
-            SettingsStore.saveWeatherCache(context, weather);
         } catch (Exception e) {
-            weather = SettingsStore.loadWeatherCache(context);
+            weather = loc.zip.equals(previousEdition.location.zip) ? previousEdition.weather : new WeatherData();
             weatherFresh = false;
         }
 
@@ -75,7 +74,7 @@ final class EditionEngine {
             int pct = 8 + (int) Math.round(52.0 * completed / Math.max(1, enabled.size()));
             report(listener, "Checking sources · " + completed + " of " + enabled.size(), pct);
         }
-        SettingsStore.saveSources(context, sources);
+        SettingsStore.saveFeedState(context, settings, sources);
         if (failures == enabled.size()) throw new Exception("All selected feeds unavailable");
 
         report(listener, "Filtering " + gathered.size() + " stories…", 66);
@@ -87,11 +86,11 @@ final class EditionEngine {
         // A newspaper does not reprint yesterday's story. Seed the permanent
         // shown-history from the last v0.4.1 cache, then exclude anything that
         // has already appeared in a completed edition.
-        List<Story> previous = SettingsStore.loadStoryCache(context);
+        List<Story> previous = previousEdition.stories;
         SettingsStore.rememberShownStories(context, previous);
         Set<String> shownStories = SettingsStore.loadShownStoryKeys(context);
         for (Story s : gathered) {
-            if (!StoryFilter.keep(context, s)) continue;
+            if (!StoryFilter.keep(settings, s)) continue;
             if (s.publishedEpoch > 0 && now - s.publishedEpoch > maxAge) continue;
             if (s.sourceMode == null || s.sourceMode.trim().isEmpty()) s.sourceMode = inferMode(s.source, sources);
             s.cached = false;
@@ -106,30 +105,26 @@ final class EditionEngine {
         report(listener, "Choosing the strongest mix…", 89);
 
         report(listener, "Building your Daily Brief…", 96);
-        long lastRefresh = SettingsStore.lastRefresh(context);
-        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
-        boolean sameDay = lastRefresh > 0
-            && java.time.Instant.ofEpochMilli(lastRefresh).atZone(zone).toLocalDate()
-                .equals(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate());
         List<Story> edition = new ArrayList<>();
-        if (sameDay && !previous.isEmpty() && SettingsStore.readCachedEdition(context)
-                .contains("<!--news:" + SavedNews.marker(previous.get(0).url) + "-->")) {
-            edition.addAll(previous);
-        }
+        if (canCarryForward(previousEdition, settings.key, now)) edition.addAll(previous);
         edition.addAll(selected);
-        String html = EditionBuilder.build(loc, weather, edition, weatherFresh, now, SettingsStore.theme(context));
-        SettingsStore.writeCachedEdition(context, html);
-        SettingsStore.saveStoryCache(context, edition);
+        SettingsStore.saveLocalEdition(context,
+            new SettingsStore.LocalEdition(loc, edition, weather, weatherFresh, now, settings.key, ""));
         SettingsStore.rememberShownStories(context, selected);
-        SettingsStore.setLastRefresh(context, now);
         report(listener, "Edition ready", 100);
 
         Result result = new Result();
-        result.html = html;
         result.storyCount = selected.size();
         result.failedSources = failures;
         result.weatherFresh = weatherFresh;
         return result;
+    }
+
+    static boolean canCarryForward(SettingsStore.LocalEdition previous, String settingsKey, long now) {
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        return previous.timestamp > 0 && settingsKey.equals(previous.settingsKey)
+            && java.time.Instant.ofEpochMilli(previous.timestamp).atZone(zone).toLocalDate()
+                .equals(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate());
     }
 
     private static void report(ProgressListener listener, String status, int percent) {

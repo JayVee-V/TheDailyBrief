@@ -10,7 +10,21 @@ final class Net {
     private static final String UA = "MorningBrief/0.1 (+Android; local news reader)";
     private Net() {}
 
+    static final class Response {
+        final byte[] bytes;
+        final URL url;
+
+        Response(byte[] bytes, URL url) {
+            this.bytes = bytes;
+            this.url = url;
+        }
+    }
+
     static byte[] getBytes(String url, int maxBytes) throws Exception {
+        return getResponse(url, maxBytes).bytes;
+    }
+
+    static Response getResponse(String url, int maxBytes) throws Exception {
         URL current = new URL(url);
         for (int hop = 0; hop < 6; hop++) {
             HttpURLConnection c = (HttpURLConnection) current.openConnection();
@@ -42,7 +56,7 @@ final class Net {
                     total += allowed;
                     if (total >= maxBytes) break;
                 }
-                return out.toByteArray();
+                return new Response(out.toByteArray(), current);
             } finally {
                 c.disconnect();
             }

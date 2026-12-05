@@ -15,6 +15,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -40,9 +41,44 @@ jobs:
           gradle-version: '8.9'
 
       - name: Build debug APK
-        run: gradle -p expanded :app:assembleDebug
+        run: gradle -p expanded :app:assembleDebug :app:assembleDebugAndroidTest
 
       - uses: actions/upload-artifact@v4
         with:
           name: TheDailyBrief-debug-apk
           path: expanded/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Run Android regression checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          EMULATOR="$ANDROID_HOME/emulator/emulator"
+          ADB="$ANDROID_HOME/platform-tools/adb"
+          IMAGE='system-images;android-35;google_apis;x86_64'
+          "$SDKMANAGER" emulator "$IMAGE"
+          sudo chmod a+rw /dev/kvm
+          export ANDROID_USER_HOME="$RUNNER_TEMP/newpaper-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$AVDMANAGER" create avd --force --name newpaper-ci --package "$IMAGE" \
+            --path "$ANDROID_AVD_HOME/newpaper-ci.avd" <<< no
+          test -f "$ANDROID_AVD_HOME/newpaper-ci.ini"
+          "$EMULATOR" -list-avds | grep -Fx newpaper-ci
+          "$ADB" start-server
+          "$EMULATOR" -avd newpaper-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
+            >"$RUNNER_TEMP/newpaper-emulator.log" 2>&1 &
+          emulator_pid=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -100 "$RUNNER_TEMP/newpaper-emulator.log"; fi; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..80}; do
+            kill -0 "$emulator_pid"
+            if [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then break; fi
+            sleep 3
+          done
+          test "$(timeout 5 "$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          "$ADB" install expanded/app/build/outputs/apk/debug/app-debug.apk
+          "$ADB" install expanded/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          result=$("$ADB" shell am instrument -w -r org.morningbrief.app.test/org.morningbrief.app.ReleaseRegressionTests)
+          printf '%s\n' "$result"
+          grep -q 'NewPaper regression checks passed' <<<"$result"
