@@ -60,16 +60,17 @@ jobs:
           "$SDKMANAGER" emulator "$IMAGE"
           sudo chmod a+rw /dev/kvm
           printf 'no\n' | "$AVDMANAGER" create avd --force --name newpaper-ci --package "$IMAGE"
-          "$EMULATOR" -avd newpaper-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect \
+          "$ADB" start-server
+          "$EMULATOR" -avd newpaper-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
             >"$RUNNER_TEMP/newpaper-emulator.log" 2>&1 &
           emulator_pid=$!
-          trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
-          timeout 180 "$ADB" wait-for-device
-          for attempt in {1..60}; do
-            if [ "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+          trap 'status=$?; if [ "$status" -ne 0 ]; then tail -100 "$RUNNER_TEMP/newpaper-emulator.log"; fi; kill "$emulator_pid" 2>/dev/null || true' EXIT
+          for attempt in {1..80}; do
+            kill -0 "$emulator_pid"
+            if [ "$(timeout 5 "$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then break; fi
             sleep 3
           done
-          test "$("$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1
+          test "$(timeout 5 "$ADB" shell getprop sys.boot_completed | tr -d '\r')" = 1
           "$ADB" install expanded/app/build/outputs/apk/debug/app-debug.apk
           "$ADB" install expanded/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
           result=$("$ADB" shell am instrument -w -r org.morningbrief.app.test/org.morningbrief.app.ReleaseRegressionTests)
