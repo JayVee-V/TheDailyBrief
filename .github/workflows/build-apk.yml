@@ -59,7 +59,13 @@ jobs:
           IMAGE='system-images;android-35;google_apis;x86_64'
           "$SDKMANAGER" emulator "$IMAGE"
           sudo chmod a+rw /dev/kvm
-          printf 'no\n' | "$AVDMANAGER" create avd --force --name newpaper-ci --package "$IMAGE"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/newpaper-android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          "$AVDMANAGER" create avd --force --name newpaper-ci --package "$IMAGE" \
+            --path "$ANDROID_AVD_HOME/newpaper-ci.avd" <<< no
+          test -f "$ANDROID_AVD_HOME/newpaper-ci.ini"
+          "$EMULATOR" -list-avds | grep -Fx newpaper-ci
           "$ADB" start-server
           "$EMULATOR" -avd newpaper-ci -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
             >"$RUNNER_TEMP/newpaper-emulator.log" 2>&1 &
