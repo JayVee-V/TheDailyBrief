@@ -135,7 +135,7 @@ final class NationalNews {
                 String also=item.optString("also");
                 String summary=item.optString("summary");
                 if(!also.isEmpty())summary+=(summary.isEmpty()?"":"\n\n")+"Also reporting: "+also;
-                body.addView(style.card(source,item.optString("title"),summary,lead,"Read",()->open(url),"Save",()->{
+                body.addView(style.card(source,item.optString("title"),summary,lead,lead ? 25 : 18,"Read",()->open(url),"Save",()->{
                     if(SavedNews.save(context,item.optString("source"),item.optString("title"),item.optString("summary"),url,item.optLong("time"),"National")){
                         android.widget.Toast.makeText(context,"Moved to Features",android.widget.Toast.LENGTH_SHORT).show();render();
                     }else android.widget.Toast.makeText(context,"Unable to save article",android.widget.Toast.LENGTH_SHORT).show();
