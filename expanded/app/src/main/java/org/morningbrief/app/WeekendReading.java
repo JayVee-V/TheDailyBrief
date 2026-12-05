@@ -194,7 +194,7 @@ final class WeekendReading {
         boolean enabled;
         Feed(String n, String u, boolean e) { name=n; url=u; enabled=e; }
     }
-    private static final class Card {
+    static final class Card {
         String source, title, summary, url;
         long date;
         Card(String s, String t, String d, String u, long p) {
@@ -277,7 +277,7 @@ final class WeekendReading {
         for(String id:ids)a.put(id);
         put(DISMISSED,a.toString());
     }
-    private static String id(String url) {
+    static String id(String url) {
         // Ignore common tracking parameters while retaining identity across refreshes.
         try {
             Uri u=Uri.parse(url);
@@ -417,14 +417,33 @@ final class WeekendReading {
                     },"validate-weekend-feed").start();
                 }).show();
     }
+    private int mergeCollected(List<Card> collected) {
+        List<Card> shelf = cards();
+        int added = mergeCards(shelf, dismissed(), collected, card -> SavedNews.moved(activity, card.url));
+        if (added > 0) saveCards(shelf);
+        return added;
+    }
+
+    static int mergeCards(List<Card> shelf, Set<String> dismissed, List<Card> collected,
+                          java.util.function.Predicate<Card> alreadySaved) {
+        Set<String> seen = new HashSet<>(dismissed);
+        for (Card card : shelf) seen.add(id(card.url));
+        int before = shelf.size();
+        for (Card card : collected) {
+            if (!alreadySaved.test(card) && seen.add(id(card.url))) shelf.add(card);
+        }
+        if (shelf.size() != before) shelf.sort((a, b) -> Long.compare(b.date, a.date));
+        return shelf.size() - before;
+    }
+
     void collect() {
         if(busy)return;
         busy=true;render();
+        Set<String> seen=dismissed();
+        for (Card card : cards()) seen.add(id(card.url));
         new Thread(()->{
-            int failures=0,added=0;
-            List<Card> list=cards();
-            Set<String> seen=dismissed();
-            for(Card c:list)seen.add(id(c.url));
+            int failures=0;
+            List<Card> collected=new ArrayList<>();
             long now = System.currentTimeMillis();
             for(Feed f:feeds()) {
                 if(!f.enabled)continue;
@@ -437,18 +456,16 @@ final class WeekendReading {
                         if(fromFeed >= MAX_NEW_PER_FEED)break;
                         if(st.url==null||!st.url.startsWith("http"))continue;
                         if(st.publishedEpoch > 0 && now-st.publishedEpoch > MAX_INITIAL_AGE_MS)continue;
-                        String key=id(st.url);if(seen.contains(key)||SavedNews.moved(activity,st.url))continue;
-                        seen.add(key);
-                        list.add(new Card(st.source,st.title,st.summary,st.url,st.publishedEpoch));
-                        fromFeed++; added++;
+                        if (seen.add(id(st.url))) {
+                            collected.add(new Card(st.source,st.title,st.summary,st.url,st.publishedEpoch));
+                            fromFeed++;
+                        }
                     }
                 }catch(Exception ignored){failures++;}
             }
-            Collections.sort(list,(a,b)->Long.compare(b.date,a.date));
-            // Limit visible queue; never discard user-selected stories just because a feed is busy.
-            saveCards(list);
-            int count=added,errors=failures;
+            int errors=failures;
             activity.runOnUiThread(()->{
+                int count=mergeCollected(collected);
                 busy=false;render();
                 Toast.makeText(activity,"Collected "+count+" articles"+(errors>0?" · "+errors+" feed(s) failed":""),
                         Toast.LENGTH_LONG).show();

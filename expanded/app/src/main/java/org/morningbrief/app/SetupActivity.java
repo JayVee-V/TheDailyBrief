@@ -179,7 +179,6 @@ public class SetupActivity extends Activity {
         zip.setText(resolvedLocation.zip);
         area.setText(resolvedLocation.label());
         List<SourceConfig> sources = FeedDiscovery.mergePreferredSources(resolvedLocation, SettingsStore.getSources(this));
-        SettingsStore.saveSources(this, sources);
         showSources(sources);
         sports.setChecked(SettingsStore.includeSports(this));
         obits.setChecked(SettingsStore.includeObits(this));
@@ -286,9 +285,13 @@ public class SetupActivity extends Activity {
             Toast.makeText(this, "Select at least one news source.", Toast.LENGTH_LONG).show();
             return;
         }
-        SettingsStore.saveLocation(this, resolvedLocation);
-        SettingsStore.saveSources(this, allSources);
-        SettingsStore.saveFilters(this, sports.isChecked(), obits.isChecked(), opinion.isChecked(), recipes.isChecked());
+        try {
+            SettingsStore.saveLocalSettings(this, resolvedLocation, allSources, sports.isChecked(), obits.isChecked(),
+                opinion.isChecked(), recipes.isChecked());
+        } catch (org.json.JSONException e) {
+            Toast.makeText(this, "Unable to save Local settings", Toast.LENGTH_LONG).show();
+            return;
+        }
         String theme = appearance.getSelectedItemPosition() == 2 ? "dark" : (appearance.getSelectedItemPosition() == 1 ? "light" : "system");
         SettingsStore.saveTheme(this, theme);
         SettingsStore.setSetup(this, true);
