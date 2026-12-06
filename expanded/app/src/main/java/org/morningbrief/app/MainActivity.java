@@ -22,13 +22,15 @@ import android.widget.Toast;
 public class MainActivity extends Activity {
     private static final int PAGE_MORNING = 0;
     private static final int PAGE_NATIONAL = 1;
-    private static final int PAGE_WEEKEND = 2;
-    private static final int PAGE_FUNNIES = 3;
+    private static final int PAGE_WORLD = 2;
+    private static final int PAGE_WEEKEND = 3;
+    private static final int PAGE_FUNNIES = 4;
 
     private WebView web;
     private FunniesPuzzles funnies;
     private WeekendReading weekend;
     private NationalNews national;
+    private WorldNews world;
     private TextView title, settingsButton;
     private TextView[] tabButtons;
     private ReaderStyle readerStyle;
@@ -36,7 +38,7 @@ public class MainActivity extends Activity {
     private View settingsPage;
     private Runnable settingsClosed;
     private boolean returningFromLocalSettings, pendingLocalUpdate;
-    private static final String[] SECTION_NAMES={"LOCAL","NATIONAL","FEATURES","LEISURE"};
+    private static final String[] SECTION_NAMES={"LOCAL","NATIONAL","WORLD","FEATURES","LEISURE"};
     private int currentPage = PAGE_MORNING;
     private ProgressBar progress;
     private TextView progressStatus;
@@ -169,6 +171,10 @@ public class MainActivity extends Activity {
         pages.addView(national.view(), new FrameLayout.LayoutParams(-1, -1));
         national.view().setVisibility(View.GONE);
 
+        world = new WorldNews(this, uiDark);
+        pages.addView(world.view(), new FrameLayout.LayoutParams(-1, -1));
+        world.view().setVisibility(View.GONE);
+
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout tabs = new LinearLayout(this);
@@ -187,7 +193,7 @@ public class MainActivity extends Activity {
             return insets;
         });
 
-        String[] labels={"Local","National","Features","Leisure"};
+        String[] labels={"Local","National","World","Features","Leisure"};
         tabButtons=new TextView[labels.length];
         for(int i=0;i<labels.length;i++){
             final int page=i;
@@ -195,7 +201,7 @@ public class MainActivity extends Activity {
             tab.setTextSize(12);tab.setPadding(dp(2),0,dp(2),0);
             tab.setSingleLine(true);
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);
-            if(i>0)p.leftMargin=dp(5);
+            if(i>0)p.leftMargin=dp(3);
             tabs.addView(tab,p);tabButtons[i]=tab;
         }
         root.addView(tabs);
@@ -222,10 +228,12 @@ public class MainActivity extends Activity {
         title.setText(SECTION_NAMES[page]);
         web.setVisibility(page == PAGE_MORNING ? View.VISIBLE : View.GONE);
         national.view().setVisibility(page == PAGE_NATIONAL ? View.VISIBLE : View.GONE);
+        world.view().setVisibility(page == PAGE_WORLD ? View.VISIBLE : View.GONE);
         funnies.view().setVisibility(page == PAGE_FUNNIES ? View.VISIBLE : View.GONE);
         weekend.view().setVisibility(page == PAGE_WEEKEND ? View.VISIBLE : View.GONE);
         if (page == PAGE_MORNING) { loadCached();refresh(false); }
         else if (page == PAGE_NATIONAL) national.render();
+        else if (page == PAGE_WORLD) world.render();
         else if (page == PAGE_FUNNIES) funnies.render();
         else weekend.render();
     }
@@ -251,6 +259,7 @@ public class MainActivity extends Activity {
     }
     private void showCurrentSettings() {
         if(currentPage==PAGE_NATIONAL)national.showSettings();
+        else if(currentPage==PAGE_WORLD)world.showSettings();
         else if(currentPage==PAGE_FUNNIES)funnies.showSettings();
         else if(currentPage==PAGE_WEEKEND)weekend.showSettings();
         else startActivityForResult(new Intent(this,SetupActivity.class).putExtra("edit",true),101);
@@ -280,6 +289,7 @@ public class MainActivity extends Activity {
         if(settingsPage!=null)return;
         if (currentPage == PAGE_MORNING) { loadCached(); refresh(false); }
         else if (currentPage == PAGE_NATIONAL) national.render();
+        else if (currentPage == PAGE_WORLD) world.render();
         else if (currentPage == PAGE_FUNNIES) funnies.render();
         else weekend.render();
     }

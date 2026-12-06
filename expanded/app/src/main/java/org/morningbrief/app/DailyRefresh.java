@@ -9,7 +9,7 @@ import java.util.Set;
 
 /** Persistent daily attempt gate shared by foreground and scheduled jobs. */
 final class DailyRefresh {
-    static final String LOCAL="local", NATIONAL="national";
+    static final String LOCAL="local", NATIONAL="national", WORLD="world";
     private static final Set<String> running=new HashSet<>();
     private DailyRefresh() {}
     private static String day(long millis) {

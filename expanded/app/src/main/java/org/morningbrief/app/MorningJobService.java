@@ -14,6 +14,7 @@ public class MorningJobService extends JobService {
                         finally { DailyRefresh.end(DailyRefresh.LOCAL); }
                     }
                     NationalNews.refreshScheduled(this);
+                    WorldNews.refreshScheduled(this);
                     ComicEdition.refresh(getApplicationContext(),false);
                 }
             } catch (Exception ignored) {
