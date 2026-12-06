@@ -23,6 +23,7 @@ public final class ReleaseRegressionTests extends Instrumentation {
         Bundle result = new Bundle();
         try {
             checkFeedLinks();
+            checkWorldEdition();
             checkShelfMerge();
             checkLocalPersistence(getTargetContext());
             result.putString("stream", "NewPaper regression checks passed");
@@ -50,6 +51,29 @@ public final class ReleaseRegressionTests extends Instrumentation {
         List<Story> rssStories = FeedReader.parse(source, rss.getBytes(StandardCharsets.UTF_8), response);
         check(rssStories.size() == 1, "RSS story missing");
         check(rssStories.get(0).url.equals("https://example.org/rss-story?a=1&b=2"), "RSS link lost");
+    }
+
+    private static org.json.JSONObject worldItem(String title,String path,String source,int index,long time)throws Exception{
+        return new org.json.JSONObject().put("title",title).put("url","https://example.org/"+path)
+            .put("source",source).put("sourceIndex",index).put("time",time);
+    }
+    private static void checkWorldEdition()throws Exception{
+        long now=System.currentTimeMillis();
+        var a=worldItem("Ukraine leaders agree new ceasefire deal","a","BBC News",0,now-1000);
+        var b=worldItem("Ukraine leaders agree ceasefire deal today","b","France 24",1,now-2000);
+        var c=worldItem("Kenya announces new drought relief program","c","Africanews",4,now-3000);
+        var old=worldItem("Old story","old","Dawn",6,now-49L*3600000);
+        var us=worldItem("US Congress holds budget vote","us","BBC News",0,now-1000);
+        check(!WorldNews.relevant(us.optString("title"),us.optString("url"),""),"Domestic news passed World filter");
+        check(WorldNews.relevant("US Congress votes on Ukraine aid",us.optString("url"),""),"International US story was rejected");
+        var selected=WorldNews.select(List.of(a,b,c,old),List.of(),Set.of(),new org.json.JSONArray(),now);
+        check(selected.items.size()==2&&selected.grouped==1,"World duplicate or age filtering failed");
+        check(!selected.items.get(0).optString("also").isEmpty(),"World corroboration missing");
+        var repeated=WorldNews.select(List.of(a,c),List.of(),Set.of("u:"+SavedNews.key(a.optString("url"))),new org.json.JSONArray().put(c),now);
+        check(repeated.items.isEmpty()&&repeated.repeats==1&&repeated.crossDuplicates==1,"World history/National overlap failed");
+        List<org.json.JSONObject> many=new ArrayList<>();
+        for(int i=0;i<30;i++)many.add(worldItem("Story "+i,"story"+i,"RNZ",8,now-i));
+        check(WorldNews.select(many,List.of(),Set.of(),new org.json.JSONArray(),now).items.size()==15,"World initial target failed");
     }
 
     private static void checkShelfMerge() {
