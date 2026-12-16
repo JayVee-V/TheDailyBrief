@@ -36,7 +36,7 @@ final class EditionBuilder {
         h.append("<section class='front'>");
         if (lead != null) h.append(marked(lead, leadCard(lead)));
         else h.append("<section class='card empty'><b>No stories cleared today’s editorial cutoff.</b><p>Weather will still refresh when possible. The app will check again at the next refresh.</p></section>");
-        h.append(weatherCard(weather, weatherFresh));
+        h.append(weatherCard(weather, weatherFresh, loc.zip));
         h.append("</section>");
 
         if (!remaining.isEmpty()) {
@@ -69,7 +69,7 @@ final class EditionBuilder {
         return h.toString();
     }
 
-    private static String weatherCard(WeatherData w, boolean fresh) {
+    private static String weatherCard(WeatherData w, boolean fresh, String zip) {
         if (w == null || !w.available) {
             return "<section class='card weather'><div class='weather-title'>WEATHER</div><p>Weather unavailable.</p></section>";
         }
@@ -97,13 +97,21 @@ final class EditionBuilder {
             }
             h.append("</div>");
         }
-        h.append("</section>");
+        h.append("<div class='section-label with-rule'>AIR &amp; HEALTH</div><div class='conditions'>");
+        if (w.uv >= 0) h.append("Peak UV ").append(w.uv).append(" &nbsp; ");
+        if (w.wind >= 0) h.append("Max wind ").append(w.wind).append(" mph");
+        if (w.aqi >= 0) h.append("<br>US AQI <b>").append(w.aqi).append("</b> · ").append(esc(w.airTime))
+                .append("<br><small>CAMS via Open-Meteo</small>");
+        h.append("</div><div class='actions'>");
+        if (zip != null && zip.matches("[0-9]{5}"))
+            h.append("<a class='action' href='https://www.pollen.com/forecast/current/pollen/").append(zip).append("'>Local pollen</a>");
+        h.append("<a class='action' href='https://www.cdc.gov/respiratory-viruses/data/activity-levels.html'>Flu &amp; RSV ↗</a></div></section>");
         return h.toString();
     }
 
     private static String leadCard(Story s) {
         StringBuilder h = new StringBuilder("<section class='card lead'>");
-        if (!s.imageUrl.trim().isEmpty()) {
+        if (s.imageUrl.startsWith("https://")) {
             h.append("<img class='lead-img' src='").append(attr(s.imageUrl)).append("' alt='' loading='lazy'>");
         }
         h.append("<div class='lead-copy'><div class='source'>").append(esc(s.source)).append(sourceBadge(s)).append("</div>")
@@ -127,6 +135,8 @@ final class EditionBuilder {
 
     private static String storyCard(Story s) {
         StringBuilder h = new StringBuilder("<article class='story'>");
+        if (s.imageUrl.startsWith("https://"))
+            h.append("<img class='story-img' loading='lazy' referrerpolicy='no-referrer' alt='' src='").append(attr(s.imageUrl)).append("'>");
         h.append("<div class='story-source'>").append(esc(s.source)).append(sourceBadge(s)).append("</div>")
          .append("<div class='story-title'>").append(esc(s.title)).append("</div>");
         if (!s.summary.trim().isEmpty()) h.append("<div class='summary'>").append(esc(trimSummary(s.summary, 210))).append("</div>");
@@ -164,6 +174,8 @@ final class EditionBuilder {
             .front{display:grid;gap:14px}.card{background:var(--card);border:0;border-radius:14px;overflow:hidden;box-shadow:none}
             .weather{padding:14px}.weather-title,.source,.section-head,.section-label,.story-source{font:700 .76rem system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase}.weather-title{margin-bottom:11px}.section-label{color:var(--muted);margin-bottom:7px}.with-rule{border-top:1px solid var(--rule);padding-top:12px;margin-top:13px}
             .forecast-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.daily-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.forecast{text-align:center;border-top:2px solid var(--rule);padding:7px 2px 0;font:.76rem system-ui,sans-serif;display:flex;flex-direction:column;gap:3px}.forecast b{font-size:.82rem}.forecast .temp{font:700 1.25rem Georgia,serif}.daily-temp{font:700 1.03rem Georgia,serif}.forecast small{font-size:.7rem;color:var(--muted)}
+            .conditions{font:.875rem/1.55 system-ui,sans-serif;color:var(--muted)}
+            .story-img{display:block;width:100%;max-height:160px;object-fit:cover;margin-bottom:12px}
             .lead-img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#555}.lead-copy{padding:14px 16px 17px}.source,.story-source{color:var(--muted)}.badge{display:inline-block;margin-left:6px;padding:2px 5px;border-radius:4px;background:var(--badge);font-size:.62rem;letter-spacing:.05em}.lead h2{font-size:clamp(1.7rem,6.5vw,2.4rem);line-height:1.05;margin:7px 0 9px}.lead h2 a,.read{color:var(--ink);text-decoration:none}.lead p{font:.875rem/1.45 system-ui,sans-serif;color:var(--summary);margin:0 0 12px}.read{font:700 .94rem system-ui,sans-serif}
             .contents{padding:4px 0 0;margin-top:18px;background:transparent;border:none;box-shadow:none}.inside-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.inside-head h2{font-size:1.45rem;margin:0}.inside-head span{font:700 .72rem system-ui,sans-serif;color:var(--muted);letter-spacing:.05em}.section-head{border-bottom:2px solid var(--ink);padding:0 2px 7px;margin-top:22px}.section-head:first-of-type{margin-top:16px}.story-list{display:grid;gap:12px;padding-top:10px}.story{display:block;padding:14px 16px;background:var(--card);border-radius:14px;color:var(--ink)}.story-source{font-size:.66rem;margin-bottom:5px}.story-title{font-size:1.25rem;font-weight:700;line-height:1.2}.summary{font: .875rem/1.45 system-ui,sans-serif;color:var(--summary);margin-top:8px}.actions{display:flex;gap:8px;margin-top:12px}.action{flex:1;display:flex;justify-content:center;align-items:center;min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:700 .875rem system-ui,sans-serif;text-decoration:none}
             .empty{padding:18px}.empty p{margin-bottom:0}footer{text-align:center;color:var(--muted);font:.72rem system-ui,sans-serif;padding:20px 5px 0}

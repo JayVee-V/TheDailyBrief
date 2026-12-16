@@ -395,6 +395,7 @@ final class SettingsStore {
     private static JSONObject encodeWeather(WeatherData w) throws org.json.JSONException {
         JSONObject root = new JSONObject();
         root.put("label", w.label);
+        root.put("aqi",w.aqi).put("airTime",w.airTime).put("uv",w.uv).put("wind",w.wind);
         JSONArray hours = new JSONArray();
         for (WeatherData.Hour h : w.hours) {
             JSONObject o = new JSONObject();
@@ -419,6 +420,8 @@ final class SettingsStore {
         WeatherData w = new WeatherData();
         try {
             w.label = root.optString("label", "WEATHER");
+            w.aqi=root.optInt("aqi",-1); w.airTime=root.optString("airTime","");
+            w.uv=root.optInt("uv",-1); w.wind=root.optInt("wind",-1);
             JSONArray hours = root.optJSONArray("hours");
             if (hours != null) for (int i = 0; i < hours.length(); i++) {
                 JSONObject o = hours.optJSONObject(i); if (o == null) continue;

@@ -76,6 +76,8 @@ final class WeatherData {
         String condition = "";
     }
     String label = "WEATHER";
+    String airTime = "";
+    int aqi = -1, uv = -1, wind = -1;
     List<Hour> hours = new ArrayList<>();
     List<Day> days = new ArrayList<>();
     boolean available = false;

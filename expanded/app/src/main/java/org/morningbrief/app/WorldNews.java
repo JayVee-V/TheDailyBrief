@@ -99,7 +99,7 @@ final class WorldNews {
                 String summary=item.optString("summary");
                 
                 LinearLayout cardGroup=new LinearLayout(context);cardGroup.setOrientation(LinearLayout.VERTICAL);
-                cardGroup.addView(style.card(source,item.optString("title"),summary,lead,lead ? 25 : 18,"Read",()->open(url),"Save",()->{
+                cardGroup.addView(style.illustrated(item.optString("image"),source,item.optString("title"),summary,lead,"Read",()->open(url),"Save",()->{
                     if(SavedNews.save(context,item.optString("source"),item.optString("title"),item.optString("summary"),url,item.optLong("time"),"World")){
                         android.widget.Toast.makeText(context,"Moved to Features",android.widget.Toast.LENGTH_SHORT).show();render();
                     }else android.widget.Toast.makeText(context,"Unable to save article",android.widget.Toast.LENGTH_SHORT).show();
@@ -210,7 +210,7 @@ final class WorldNews {
                         if(!recent(st.publishedEpoch,now)){stale++;continue;}
                         if(!relevant(st.title,st.url,st.summary)){irrelevant++;continue;}
                         JSONObject item=new JSONObject();
-                        item.put("title",st.title).put("url",st.url).put("summary",st.summary==null?"":st.summary)
+                        item.put("image",st.imageUrl).put("title",st.title).put("url",st.url).put("summary",st.summary==null?"":st.summary)
                             .put("source",NAMES[index]).put("sourceIndex",index).put("time",st.publishedEpoch);
                         synchronized(found){found.add(item);}
                         if(++accepted>=40)break;
@@ -266,8 +266,9 @@ final class WorldNews {
     }
     static boolean relevant(String title,String url,String summary){
         String path=url.toLowerCase(Locale.US);
-        if(matches(path,"/(opinion|opinions|editorial|editorials|sport|sports|entertainment|celebrity)(/|[?#])"))return false;
-        if(matches(title,"^(opinion|editorial|letters to the editor|podcast|quiz|in pictures)\\s*[:|—]"))return false;
+        if(matches(path,"/(opinion|opinions|editorial|editorials|sport|sports|entertainment|celebrity|lifestyle|galleries|photo-gallery|puzzles)(/|[?#])"))return false;
+        if(matches(title,"^(opinion|editorial|letters to the editor|podcast|quiz|in pictures|photos|watch|listen|video)\\s*[:|—]"))return false;
+        if(matches(title,"\\b(horoscope|crossword|celebrity gossip|premier league scores|daily quiz)\\b"))return false;
         String text=title+" "+(summary==null?"":summary);
         boolean domestic=matches(text,"\\b(us supreme court|u\\.s\\. supreme court|us congress|u\\.s\\. congress|house republicans|house democrats|us government shutdown|u\\.s\\. government shutdown|us midterms|american voters|us immigration enforcement|us domestic policy)\\b");
         boolean international=matches(text,"\\b(international|global|foreign|diplomac\\w*|tariff\\w*|trade|nato|united nations|europe\\w*|asia\\w*|africa\\w*|china|chinese|russia\\w*|ukrain\\w*|mexic\\w*|canad\\w*|gaza|israel\\w*|iran\\w*|japan\\w*|india\\w*|pakistan\\w*|border|world)\\b");
@@ -363,7 +364,9 @@ final class WorldNews {
             Group best=null;double high=-Double.MAX_VALUE;
             for(Group group:groups){
                 JSONObject item=group.primary;
-                double score=baseScore(item,now)+Math.min(3,group.publishers.size()-1)*2.0
+                double breadth = out.items.size() < 6 && !regions.containsKey(region(item))
+                    && !"Global".equals(region(item)) ? 2.5 : 0;
+                double score=breadth+baseScore(item,now)+Math.min(3,group.publishers.size()-1)*2.0
                     -publishers.getOrDefault(item.optString("source"),0)*2.0
                     -regions.getOrDefault(region(item),0)*1.25-topics.getOrDefault(topic(item),0)*0.8;
                 if(score>high){high=score;best=group;}

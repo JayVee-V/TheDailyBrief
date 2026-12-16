@@ -24,6 +24,10 @@ public final class ReleaseRegressionTests extends Instrumentation {
         try {
             checkFeedLinks();
             checkWorldEdition();
+            checkMedia();
+            check(FunniesPuzzles.readableComic(1000,400,false),"Full comic lost");
+            check(!FunniesPuzzles.readableComic(640,300,false)
+                    && !FunniesPuzzles.readableComic(1000,400,true),"Preview opened in viewer");
             checkShelfMerge();
             checkLocalPersistence(getTargetContext());
             result.putString("stream", "NewPaper regression checks passed");
@@ -76,6 +80,20 @@ public final class ReleaseRegressionTests extends Instrumentation {
         check(WorldNews.select(many,List.of(),Set.of(),new org.json.JSONArray(),now).items.size()==15,"World initial target failed");
     }
 
+    private static void checkMedia() throws Exception {
+        String xml="<feed xmlns='http://www.w3.org/2005/Atom' xmlns:m='http://search.yahoo.com/mrss/'>"
+                +"<entry><title>Real headline</title><link href='/article'/>"
+                +"<m:content url='/full.jpg'><m:title>Photo caption</m:title></m:content>"
+                +"<m:thumbnail url='/small.jpg'/><m:title>Credit</m:title>"
+                +"<updated>2026-12-15T10:00:00Z</updated><published>2026-12-13T10:00:00Z</published></entry></feed>";
+        Story story=FeedReader.parse(new SourceConfig(),xml.getBytes(StandardCharsets.UTF_8),
+                new URL("https://example.org/feed")).get(0);
+        check(story.title.equals("Real headline"),"Photo text in headline");
+        check(story.imageUrl.equals("https://example.org/full.jpg"),"Lost full image");
+        check(story.publishedEpoch==java.time.Instant.parse("2026-12-13T10:00:00Z").toEpochMilli(),"Publication time lost");
+        check(!WorldNews.relevant("Watch: football","https://example.org/x",""),"Video passed");
+    }
+
     private static void checkShelfMerge() {
         WeekendReading.Card closed = card("closed");
         WeekendReading.Card kept = card("kept");
@@ -102,12 +120,15 @@ public final class ReleaseRegressionTests extends Instrumentation {
         story.url = "https://example.org/story";
         SettingsStore.LocalEdition edition = new SettingsStore.LocalEdition(location, List.of(story),
             new WeatherData(), false, now, settings.key, "");
+        edition.weather.aqi=42;
+        edition.weather.wind=12;
         SettingsStore.saveLocalEdition(context, edition);
         android.util.AtomicFile file = SettingsStore.localEditionFile(context);
         FileOutputStream write = file.startWrite();
         write.write('{');
         file.failWrite(write);
         SettingsStore.LocalEdition recovered = SettingsStore.readLocalEdition(context);
+        check(recovered.weather.aqi==42 && recovered.weather.wind==12,"Air data lost");
         check(recovered.timestamp == now && recovered.stories.size() == 1, "Interrupted write lost the edition");
         check(EditionEngine.canCarryForward(recovered, settings.key, now), "Same-day stories should carry forward");
 

@@ -170,7 +170,7 @@ final class ComicEdition {
             while((long)(bounds.outWidth/opts.inSampleSize)*(bounds.outHeight/opts.inSampleSize)>1_600_000L)opts.inSampleSize*=2;
             Bitmap image=BitmapFactory.decodeByteArray(bytes,0,bytes.length,opts);
             if(image==null)return "";
-            String name=s.id+"_"+Integer.toHexString(st.url.hashCode())+".png";
+            String name=s.id+"_"+Integer.toHexString(st.url.hashCode())+(opts.inSampleSize>1?"_preview.png":".png");
             target=new File(dir(c),name);
             try(FileOutputStream out=new FileOutputStream(target)){if(!image.compress(Bitmap.CompressFormat.PNG,100,out))throw new Exception("Image encode failed");}
             finally{image.recycle();}

@@ -200,6 +200,7 @@ public class MainActivity extends Activity {
             TextView tab=readerStyle.action(labels[i],()->switchPage(page));
             tab.setTextSize(12);tab.setPadding(dp(2),0,dp(2),0);
             tab.setSingleLine(true);
+            tab.setAutoSizeTextTypeUniformWithConfiguration(9,12,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);
             if(i>0)p.leftMargin=dp(3);
             tabs.addView(tab,p);tabButtons[i]=tab;

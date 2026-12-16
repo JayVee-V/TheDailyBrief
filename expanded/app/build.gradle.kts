@@ -10,8 +10,8 @@ android {
         applicationId = "org.morningbrief.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.9.0-test.1"
+        versionCode = 27
+        versionName = "0.9.0-test.2"
         testInstrumentationRunner = "org.morningbrief.app.ReleaseRegressionTests"
     }
 

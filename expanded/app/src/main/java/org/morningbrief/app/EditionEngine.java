@@ -79,7 +79,7 @@ final class EditionEngine {
 
         report(listener, "Filtering " + gathered.size() + " stories…", 66);
         long now = System.currentTimeMillis();
-        long maxAge = 96L * 60L * 60L * 1000L;
+        long maxAge = 48L * 60L * 60L * 1000L;
         List<Story> poolStories = new ArrayList<>();
         Set<String> exactSeen = new HashSet<>();
 
@@ -91,13 +91,13 @@ final class EditionEngine {
         Set<String> shownStories = SettingsStore.loadShownStoryKeys(context);
         for (Story s : gathered) {
             if (!StoryFilter.keep(settings, s)) continue;
-            if (s.publishedEpoch > 0 && now - s.publishedEpoch > maxAge) continue;
+            if (s.publishedEpoch <= 0 || s.publishedEpoch > now + 3600000L || now - s.publishedEpoch > maxAge) continue;
             if (s.sourceMode == null || s.sourceMode.trim().isEmpty()) s.sourceMode = inferMode(s.source, sources);
             s.cached = false;
             String key = normalize(s.title);
             if (key.isEmpty() || !exactSeen.add(key)) continue;
             if (SettingsStore.wasStoryShown(shownStories, s) || SavedNews.moved(context, s.url)) continue;
-            poolStories.add(s);
+            if (exactSeen.add("url:" + SavedNews.key(s.url))) poolStories.add(s);
         }
 
         report(listener, "Comparing coverage and removing duplicates…", 76);

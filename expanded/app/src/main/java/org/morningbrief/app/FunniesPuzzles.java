@@ -36,6 +36,14 @@ final class FunniesPuzzles {
         new Game("minesweeper","Minesweeper","Daily Logic Puzzles","Deduce the locations of hidden mines.","https://dailylogicpuzzles.com/minesweeper/",true),
         new Game("waffle","Waffle","Waffle Studio","Swap letters to complete a grid of words.","https://wafflegame.net/daily",false),
         new Game("worldle","Worldle","Teuteuf Games","Identify a country by its silhouette.","https://worldle.teuteuf.fr/",false),
+        new Game("statele","Statele","Teuteuf Games","Identify a US state by its outline.","https://statele.teuteuf.fr/",false),
+        new Game("wheretaken","WhereTaken","Teuteuf Games","Find the country in a photograph.","https://wheretaken.com/",false),
+        new Game("whentaken","WhenTaken","Teuteuf Games","Place historical photos in time and on the map.","https://whentaken.com/",false),
+        new Game("travle","Travle","Teuteuf Games","Connect two countries by crossing borders.","https://travle.earth/",false),
+        new Game("angle","Angle","Teuteuf Games","Estimate the angle in degrees.","https://angle.wtf/",false),
+        new Game("emovi","Emovi","Teuteuf Games","Decode a movie title from emoji.","https://emovi.teuteuf.fr/",false),
+        new Game("mapster","Mapster","Teuteuf Games","Draw a country from memory.","https://mapster.teuteuf.fr/",false),
+        new Game("flagle","Flagle","Teuteuf Games","Identify the flag as clues appear.","https://www.flagle.io/",false),
         new Game("chess","Daily Chess Puzzle","Lichess","Find the best moves in a tactical position.","https://lichess.org/training/daily",false)
     };
     private final MainActivity activity;
@@ -116,15 +124,17 @@ final class FunniesPuzzles {
         String url=o.optString("url",s.home);
         TextView title=style.text(o.optString("title",s.name),20,true,style.ink);title.setPadding(0,dp(6),0,dp(8));card.addView(title);
         File file=ComicEdition.imageFile(activity,o.optString("file"));
+        android.graphics.Bitmap bitmap=file==null?null:BitmapFactory.decodeFile(file.getAbsolutePath());
+        boolean readable=bitmap!=null && readableComic(bitmap.getWidth(),bitmap.getHeight(),file.getName().endsWith("_preview.png"));
+        Runnable visit=readable?()->readComic(s.name,url,file):()->open(url);
         if(file!=null){
-            android.graphics.Bitmap bitmap=BitmapFactory.decodeFile(file.getAbsolutePath());
             if(bitmap!=null){
                 ImageView image=new ImageView(activity);image.setAdjustViewBounds(true);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 image.setImageBitmap(bitmap);image.setContentDescription("Comic by "+s.name);
-                image.setOnClickListener(v->readComic(s.name,url,file));card.addView(image,new LinearLayout.LayoutParams(-1,-2));
+                image.setOnClickListener(v->visit.run());card.addView(image,new LinearLayout.LayoutParams(-1,-2));
             }
         }
-        TextView read=style.action("Read comic",()->readComic(s.name,url,file));
+        TextView read=style.action(readable?"Read comic":"Read on website",visit);
         LinearLayout.LayoutParams action=new LinearLayout.LayoutParams(-1,dp(44));action.topMargin=dp(12);card.addView(read,action);
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);card.setLayoutParams(p);return card;
     }
@@ -154,6 +164,9 @@ final class FunniesPuzzles {
             activity.openSettings(details,this::render);
         });
         activity.openSettings(page,this::render);
+    }
+    static boolean readableComic(int width,int height,boolean sampled){
+        return !sampled && width>=800 && height>=200;
     }
     /** Modal reader leaves the back page and its scroll position intact. */
     private void readComic(String name,String url,File image){
@@ -196,9 +209,8 @@ final class FunniesPuzzles {
                 return;
             }catch(Exception ignored){}
         }
-        reader.getSettings().setJavaScriptEnabled(true);
-        reader.getSettings().setDomStorageEnabled(true);
-        reader.loadUrl(url);
+        dialog.dismiss();
+        open(url);
     }
     private void open(String url){
         try{activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}

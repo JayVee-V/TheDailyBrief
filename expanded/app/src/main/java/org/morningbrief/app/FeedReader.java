@@ -52,8 +52,15 @@ final class FeedReader {
                 if (d == null && ("item".equalsIgnoreCase(name) || "entry".equalsIgnoreCase(name))) {
                     d = new Draft();
                     entryDepth = p.getDepth();
+                    d.entryNamespace = p.getNamespace();
                 } else if (d != null) {
-                    textTag = name.toLowerCase(Locale.US);
+                    boolean media = "media".equalsIgnoreCase(prefix)
+                            || p.getNamespace().contains("search.yahoo.com/mrss");
+                    if (p.getDepth() == entryDepth + 1) {
+                        textTag = media ? "" : name.toLowerCase(Locale.US);
+                        if ("title".equals(textTag) && (!d.title.isEmpty()
+                                || !p.getNamespace().equals(d.entryNamespace))) textTag = "";
+                    }
                     if ("link".equalsIgnoreCase(name) && p.getDepth() == entryDepth + 1) {
                         String href = attr(p, "href");
                         String rel = attr(p, "rel");
@@ -67,12 +74,15 @@ final class FeedReader {
                     if ("enclosure".equalsIgnoreCase(name)) {
                         String type = attr(p, "type");
                         String url = attr(p, "url");
-                        if (type.toLowerCase(Locale.US).startsWith("image/") && !url.trim().isEmpty()) d.image = url;
+                        if (type.toLowerCase(Locale.US).startsWith("image/") && !url.trim().isEmpty()) d.offer(base, url, 2);
                     }
-                    if (("media".equalsIgnoreCase(prefix) && ("content".equalsIgnoreCase(name) || "thumbnail".equalsIgnoreCase(name)))
+                    if ((media && ("content".equalsIgnoreCase(name) || "thumbnail".equalsIgnoreCase(name)))
                             || "thumbnail".equalsIgnoreCase(name)) {
                         String url = attr(p, "url");
-                        if (!url.trim().isEmpty()) d.image = url;
+                        String medium = attr(p,"medium"), type = attr(p,"type");
+                        if ((medium.isEmpty() || medium.equalsIgnoreCase("image"))
+                                && (type.isEmpty() || type.startsWith("image/")))
+                            d.offer(base, url, name.equalsIgnoreCase("thumbnail") ? 1 : 3);
                     }
                 }
             } else if (event == XmlPullParser.TEXT && d != null) {
@@ -81,7 +91,9 @@ final class FeedReader {
                     case "title" -> d.title += txt;
                     case "link" -> { if (d.rssLink != null) d.rssLink.append(txt); }
                     case "description", "summary", "content", "encoded" -> d.summary += txt;
-                    case "pubdate", "published", "updated", "date" -> d.date += txt;
+                    case "pubdate", "published" -> d.date += txt;
+                    case "updated" -> d.updated += txt;
+                    case "date" -> d.dcDate += txt;
                     case "source" -> d.sourceText += txt;
                 }
             } else if (event == XmlPullParser.END_TAG) {
@@ -96,7 +108,7 @@ final class FeedReader {
                     if (s != null && googleSourceMatches(source, d.sourceText)) out.add(s);
                     d = null;
                 }
-                textTag = "";
+                if (p.getDepth() <= entryDepth + 1) textTag = "";
                 bases.remove(bases.size() - 1);
             }
             event = p.next();
@@ -160,7 +172,16 @@ final class FeedReader {
         String url = "";
         String summary = "";
         String image = "";
-        String date = "";
+        String date = "", updated = "", dcDate = "", entryNamespace = "";
+        int imageRank;
+
+        void offer(URL base, String raw, int rank) {
+            URL candidate = resolve(base, raw);
+            if (candidate != null && rank > imageRank) {
+                image = candidate.toString();
+                imageRank = rank;
+            }
+        }
         String sourceText = "";
         StringBuilder rssLink;
 
@@ -177,9 +198,14 @@ final class FeedReader {
             s.imageUrl = image;
             if (s.imageUrl.trim().isEmpty()) {
                 Matcher m = IMG.matcher(summary == null ? "" : summary);
-                if (m.find()) s.imageUrl = m.group(1);
+                if (m.find()) try {
+                    URL embedded = resolve(new URL(cleanUrl), m.group(1).replace("&amp;", "&"));
+                    if (embedded != null) s.imageUrl = embedded.toString();
+                } catch (java.net.MalformedURLException ignored) {}
             }
             s.publishedEpoch = parseDate(date);
+            if (s.publishedEpoch == 0) s.publishedEpoch = parseDate(dcDate);
+            if (s.publishedEpoch == 0) s.publishedEpoch = parseDate(updated);
             return s;
         }
     }

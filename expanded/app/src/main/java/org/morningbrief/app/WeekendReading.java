@@ -195,7 +195,7 @@ final class WeekendReading {
         Feed(String n, String u, boolean e) { name=n; url=u; enabled=e; }
     }
     static final class Card {
-        String source, title, summary, url;
+        String source, title, summary, url, image="";
         long date;
         Card(String s, String t, String d, String u, long p) {
             source=s; title=t; summary=d; url=u; date=p;
@@ -247,8 +247,9 @@ final class WeekendReading {
             JSONArray a=new JSONArray(stored(QUEUE,"[]"));
             for(int i=0;i<a.length();i++) {
                 JSONObject o=a.optJSONObject(i);if(o==null)continue;
-                result.add(new Card(o.optString("source"),o.optString("title"),
-                        o.optString("summary"),o.optString("url"),o.optLong("date")));
+                Card card=new Card(o.optString("source"),o.optString("title"),
+                        o.optString("summary"),o.optString("url"),o.optLong("date"));
+                card.image=o.optString("image");result.add(card);
             }
         }catch(Exception ignored){}
         return result;
@@ -259,7 +260,7 @@ final class WeekendReading {
             for(Card c:list) {
                 JSONObject o=new JSONObject();
                 o.put("source",c.source);o.put("title",c.title);
-                o.put("summary",c.summary);o.put("url",c.url);o.put("date",c.date);a.put(o);
+                o.put("image",c.image);o.put("summary",c.summary);o.put("url",c.url);o.put("date",c.date);a.put(o);
             }
         }catch(Exception ignored){}
         put(QUEUE,a.toString());
@@ -344,7 +345,7 @@ final class WeekendReading {
                 }));
         }
         for(Card c:list){
-            column.addView(style.card(c.source,c.title,c.summary,false,"Read",()->openArticle(c),"Close",()->dismiss(c)));
+            column.addView(style.illustrated(c.image,c.source,c.title,c.summary,false,"Read",()->openArticle(c),"Close",()->dismiss(c)));
         }
         sc.addView(column);
         screen.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -457,7 +458,8 @@ final class WeekendReading {
                         if(st.url==null||!st.url.startsWith("http"))continue;
                         if(st.publishedEpoch > 0 && now-st.publishedEpoch > MAX_INITIAL_AGE_MS)continue;
                         if (seen.add(id(st.url))) {
-                            collected.add(new Card(st.source,st.title,st.summary,st.url,st.publishedEpoch));
+                            Card card=new Card(st.source,st.title,st.summary,st.url,st.publishedEpoch);
+                            card.image=st.imageUrl;collected.add(card);
                             fromFeed++;
                         }
                     }

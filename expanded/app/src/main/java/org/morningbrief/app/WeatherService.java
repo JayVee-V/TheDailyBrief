@@ -20,7 +20,7 @@ final class WeatherService {
         String url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc.latitude
                 + "&longitude=" + loc.longitude
                 + "&hourly=temperature_2m,apparent_temperature,precipitation_probability,weather_code"
-                + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+                + "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,wind_speed_10m_max&wind_speed_unit=mph"
                 + "&temperature_unit=fahrenheit&forecast_days=3&timezone=" + tz;
         JSONObject root = new JSONObject(Net.getString(url, 800_000));
         JSONObject hourly = root.getJSONObject("hourly");
@@ -88,7 +88,26 @@ final class WeatherService {
             out.days.add(d);
         }
         out.available = true;
+        out.uv = firstValue(daily, "uv_index_max");
+        out.wind = firstValue(daily, "wind_speed_10m_max");
+        try {
+            String air = "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=" + loc.latitude
+                    + "&longitude=" + loc.longitude + "&current=us_aqi&timezone=" + tz;
+            JSONObject current = new JSONObject(Net.getString(air, 32000)).getJSONObject("current");
+            LocalDateTime stamp = LocalDateTime.parse(current.getString("time"));
+            int value = current.optInt("us_aqi", -1);
+            if (value >= 0 && stamp.toLocalDate().toString().equals(today)) {
+                out.aqi = value;
+                out.airTime = stamp.format(DateTimeFormatter.ofPattern("MMM d, h a", Locale.US));
+            }
+        } catch (Exception ignored) { /* Air data is optional. */ }
         return out;
+    }
+
+    private static int firstValue(JSONObject daily, String key) {
+        JSONArray values = daily.optJSONArray(key);
+        if (values == null || values.isNull(0)) return -1;
+        return (int)Math.round(values.optDouble(0, -1));
     }
 
     static String condition(int code) {

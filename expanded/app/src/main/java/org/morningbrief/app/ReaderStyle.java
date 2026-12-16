@@ -38,7 +38,21 @@ final class ReaderStyle {
         return card(source, title, summary, lead, lead ? 27 : 20, first, read, second, other);
     }
 
-    View card(String source,String title,String summary,boolean lead,int headlineSize,String first,Runnable read,String second,Runnable other){
+    View illustrated(String image,String source,String title,String summary,boolean lead,String first,Runnable read,String second,Runnable other){
+        LinearLayout card=(LinearLayout)card(source,title,summary,lead,first,read,second,other);
+        if(image!=null && image.startsWith("https://")){
+            android.widget.ImageView photo=new android.widget.ImageView(context);
+            photo.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+            photo.setVisibility(View.GONE);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,dp(lead?184:138));
+            params.bottomMargin=dp(12);
+            card.addView(photo,0,params);
+            StoryImages.bind(photo,image);
+        }
+        return card;
+    }
+
+    private View card(String source,String title,String summary,boolean lead,int headlineSize,String first,Runnable read,String second,Runnable other){
         LinearLayout card=new LinearLayout(context);card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(16),dp(14),dp(16),dp(14));card.setBackground(surface(panel,14,false));
         TextView eyebrow=text((lead?"TOP STORY · ":"")+source.toUpperCase(java.util.Locale.US),11,false,muted);

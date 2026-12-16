@@ -135,7 +135,7 @@ final class NationalNews {
                 String also=item.optString("also");
                 String summary=item.optString("summary");
                 if(!also.isEmpty())summary+=(summary.isEmpty()?"":"\n\n")+"Also reporting: "+also;
-                body.addView(style.card(source,item.optString("title"),summary,lead,lead ? 25 : 18,"Read",()->open(url),"Save",()->{
+                body.addView(style.illustrated(item.optString("image"),source,item.optString("title"),summary,lead,"Read",()->open(url),"Save",()->{
                     if(SavedNews.save(context,item.optString("source"),item.optString("title"),item.optString("summary"),url,item.optLong("time"),"National")){
                         android.widget.Toast.makeText(context,"Moved to Features",android.widget.Toast.LENGTH_SHORT).show();render();
                     }else android.widget.Toast.makeText(context,"Unable to save article",android.widget.Toast.LENGTH_SHORT).show();
@@ -242,7 +242,7 @@ final class NationalNews {
                         if(story.publishedEpoch<=0 || now-story.publishedEpoch>48L*3600000L || story.publishedEpoch>now+3600000L) continue;
                         try {
                             JSONObject o=new JSONObject();
-                            o.put("title",story.title); o.put("url",story.url); o.put("summary",story.summary);
+                            o.put("image",story.imageUrl); o.put("title",story.title); o.put("url",story.url); o.put("summary",story.summary);
                             o.put("source",source+(fallback?" (via Google News)":""));
                             o.put("time",story.publishedEpoch);
                             synchronized(found){found.add(o);}
@@ -264,6 +264,7 @@ final class NationalNews {
             Set<String> editionKeys=new HashSet<>();
             for(JSONObject item:found) {
                 if(wasPublished(history,item)||SavedNews.moved(context,item.optString("url"))){repeats++;continue;}
+                if(sameEdition && overlaps(previous,item)){grouped++;remember(editionKeys,item);continue;}
                 String normalized=normalizedTitle(item);
                 if(normalized.isEmpty())continue;
                 Set<String> words=new HashSet<>(Arrays.asList(normalized.split(" ")));
@@ -324,6 +325,13 @@ final class NationalNews {
     }
     private static JSONArray readArray(String raw){
         try{return new JSONArray(raw);}catch(Exception e){return new JSONArray();}
+    }
+    private static boolean overlaps(JSONArray previous,JSONObject item){
+        for(int i=0;i<previous.length();i++){
+            JSONObject prior=previous.optJSONObject(i);
+            if(prior!=null && WorldNews.duplicate(prior,item))return true;
+        }
+        return false;
     }
     private static String normalizedTitle(JSONObject item){
         String title=item.optString("title").trim();
