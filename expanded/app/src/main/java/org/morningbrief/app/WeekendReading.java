@@ -365,12 +365,14 @@ final class WeekendReading {
     void showSettings(){
         SettingsPage page=new SettingsPage(activity,style);
         List<Feed> list=feeds();
-        page.section("Feature sources","Choose the publications that contribute to your reading shelf.");
-        for(Feed feed:new ArrayList<>(list)){
-            page.choice(feed.name,descriptionFor(feed),feed.enabled,on->{feed.enabled=on;saveFeeds(list);});
-            if(!isSuggested(feed.url))page.action("Remove "+feed.name,()->{list.remove(feed);saveFeeds(list);showSettings();});
-        }
-        page.action("Add RSS feed",this::addFeed);
+        page.group("Choose feature sources",()->{
+            page.section("Feature sources","Choose the publications that contribute to your reading shelf.");
+            for(Feed feed:new ArrayList<>(list)){
+                page.choice(feed.name,descriptionFor(feed),feed.enabled,on->{feed.enabled=on;saveFeeds(list);});
+                if(!isSuggested(feed.url))page.action("Remove "+feed.name,()->{list.remove(feed);saveFeeds(list);showSettings();});
+            }
+            page.action("Add RSS feed",this::addFeed);
+        });
         page.section("Reading shelf","Collect new articles without removing saved ones.");
         page.action(busy?"Collecting…":"Collect new articles",()->{collect();activity.closeSettings();});
         activity.openSettings(page,this::render);

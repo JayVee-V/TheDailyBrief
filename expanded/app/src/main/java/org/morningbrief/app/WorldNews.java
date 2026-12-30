@@ -59,13 +59,15 @@ final class WorldNews {
     void showSettings(){
         MainActivity activity=(MainActivity)context;
         SettingsPage page=new SettingsPage(context,style);
-        page.section("News sources","Select English-language publications for World. All use direct publisher feeds. Source changes take effect on the next edition update.");
-        for(int i=0;i<NAMES.length;i++){
-            final int index=i;
-            String delivery=" · Publisher feed";
-            page.choice(NAMES[i],NOTES[i]+delivery,prefs().getBoolean("source_"+i,true),
-                checked->{synchronized(WorldNews.class){prefs().edit().putBoolean("source_"+index,checked).apply();}});
-        }
+        page.group("Choose publications",()->{
+            page.section("News sources","Select English-language publications for World. All use direct publisher feeds. Source changes take effect on the next edition update.");
+            for(int i=0;i<NAMES.length;i++){
+                final int index=i;
+                String delivery=" · Publisher feed";
+                page.choice(NAMES[i],NOTES[i]+delivery,prefs().getBoolean("source_"+i,true),
+                    checked->{synchronized(WorldNews.class){prefs().edit().putBoolean("source_"+index,checked).apply();}});
+            }
+        });
         page.section("Edition management","Automatic editions are checked once per day. Update manually when needed.");
         page.action(loading?"Updating…":"Update edition",()->{update(true);activity.closeSettings();});
         page.action("Source diagnostics",()->{

@@ -188,6 +188,8 @@ final class FeedReader {
         Story toStory(SourceConfig source) {
             String cleanTitle = plain(title);
             String cleanUrl = url.trim();
+            // Photo-only Tumblr posts can have a permalink but no title.
+            if ("comic".equals(source.mode) && cleanTitle.trim().isEmpty()) cleanTitle=source.name;
             if (cleanTitle.trim().isEmpty() || cleanUrl.trim().isEmpty()) return null;
             Story s = new Story();
             s.source = source.cleanName();

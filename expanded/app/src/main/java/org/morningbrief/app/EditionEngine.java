@@ -36,14 +36,14 @@ final class EditionEngine {
         List<SourceConfig> sources = SettingsStore.fetchSources(context, settings);
         if (sources.isEmpty()) throw new Exception("No news sources selected");
 
-        report(listener, "Updating weather…", 4);
-        WeatherData weather;
-        boolean weatherFresh = true;
-        try {
-            weather = WeatherService.fetch(loc);
-        } catch (Exception e) {
-            weather = loc.zip.equals(previousEdition.location.zip) ? previousEdition.weather : new WeatherData();
-            weatherFresh = false;
+        WeatherData weather = loc.zip.equals(previousEdition.location.zip) ? previousEdition.weather : new WeatherData();
+        boolean weatherFresh = false;
+        if (LocalCards.weather(context)) {
+            report(listener, "Updating weather…", 4);
+            try {
+                weather = WeatherService.fetch(loc);
+                weatherFresh = true;
+            } catch (Exception ignored) { /* Keep the last forecast for this ZIP. */ }
         }
 
         List<SourceConfig> enabled = new ArrayList<>();

@@ -3,12 +3,13 @@ on:
   push:
     branches: [ 'feature/newpaper-v090-test3' ]
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
+      IMGUR_CLIENT_ID: ${{ vars.IMGUR_CLIENT_ID }}
       VERSION: "0.9.0-test.3"
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
@@ -127,6 +128,10 @@ jobs:
           gh release download v0.9.0-test.2 --pattern '*.apk' --dir "$RUNNER_TEMP/previous"
           PREVIOUS=$(find "$RUNNER_TEMP/previous" -name '*.apk' -print -quit)
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          echo "0ac49e894a296736f66462504bae87c660414727105fdaaf5e668eaed1ebf94c  $PREVIOUS" | sha256sum -c -
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          "$AAPT" dump badging "$SIGNED_APK" > "$RUNNER_TEMP/package.txt"
+          grep -F "package: name='org.morningbrief.app' versionCode='28' versionName='0.9.0-test.3'" "$RUNNER_TEMP/package.txt"
           CERT_OLD=$("$APKSIGNER" verify --print-certs "$PREVIOUS" | grep 'certificate SHA-256 digest:' | sort)
           CERT_NEW=$("$APKSIGNER" verify --print-certs "$SIGNED_APK" | grep 'certificate SHA-256 digest:' | sort)
           if [ -z "$CERT_OLD" ] || [ "$CERT_OLD" != "$CERT_NEW" ]; then
@@ -140,3 +145,26 @@ jobs:
           name: NewPaper-v0.9.0-test.3
           path: ${{ env.SIGNED_APK }}
           if-no-files-found: error
+
+      - name: Publish verified APK and check the public download
+        if: github.repository == 'JayVee-V/TheDailyBrief' && contains(github.event.head_commit.message, '[publish-test3]')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+          APK="NewPaper-$TAG.apk"
+          EXPECTED=$(sha256sum "$SIGNED_APK" | cut -d' ' -f1)
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/$GITHUB_REF_NAME" --jq '.object.sha')" = "$GITHUB_SHA"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$SIGNED_APK" --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title 'NewPaper 0.9.0 Test 3' --notes-file RELEASE-test3.md
+          fi
+          test "$(gh release view "$TAG" --json isPrerelease,isDraft --jq '.isPrerelease and (.isDraft | not)')" = true
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')" = "$GITHUB_SHA"
+          url="https://github.com/$GH_REPO/releases/download/$TAG/$APK"
+          curl --fail --location --retry 6 --retry-all-errors --retry-delay 3 "$url" -o "$RUNNER_TEMP/public.apk"
+          echo "$EXPECTED  $RUNNER_TEMP/public.apk" | sha256sum --check
+          echo "$url"
+          echo "Verified public APK SHA-256 $EXPECTED"

@@ -39,7 +39,22 @@ final class ComicEdition {
         new Source("buttersafe","Buttersafe","Offbeat short comics.","https://www.buttersafe.com/feed/","https://www.buttersafe.com/","",false,true),
         new Source("sandra","Sandra and Woo","A girl, a raccoon and their adventures.","https://www.sandraandwoo.com/feed/atom/","https://www.sandraandwoo.com/","",false,true),
         new Source("jen","Jen Sorensen","Editorial and political cartoons.","https://jensorensen.ghost.io/rss/","https://jensorensen.ghost.io/","",false,false),
-        new Source("gunner","Gunnerkrigg Court","Science-fantasy adventure and character humor.","https://gunnerkrigg.com/rss.xml","https://gunnerkrigg.com/","",false,true)
+        new Source("gunner","Gunnerkrigg Court","Science-fantasy adventure and character humor.","https://gunnerkrigg.com/rss.xml","https://gunnerkrigg.com/","",false,true),
+        new Source("gmg","Garfield Minus Garfield","Jon Arbuckle on his own. Occasional updates by Dan Walsh.","https://garfieldminusgarfield.net/rss","https://garfieldminusgarfield.net/","/post/",false,true),
+        new Source("sqrt","Square Root of Minus Garfield","Daily Garfield remixes and reader parodies.","https://mezzacotta.net/garfield/rss.xml","https://mezzacotta.net/garfield/","/garfield/",false,true),
+        new Source("foxtrot","FoxTrot","The Fox family’s Sunday adventures.","https://foxtrot.com/feed/","https://foxtrot.com/","",false,true),
+        new Source("theycantalk","They Can Talk","What animals say when nobody’s listening.","https://theycantalk.com/rss","https://theycantalk.com/","/post/",false,true),
+        new Source("savage","Savage Chickens","Doug Savage’s cartoons drawn on sticky notes.","https://www.savagechickens.com/feed","https://www.savagechickens.com/","",false,true),
+        new Source("warpeas","War and Peas","Short, dark comedy with supernatural characters.","https://warandpeas.com/feed/","https://warandpeas.com/","",false,true),
+        new Source("wondermark","Wondermark","Vintage engravings and modern conversations.","https://feeds.feedburner.com/wondermark","https://wondermark.com/","",false,true),
+        new Source("pbf","The Perry Bible Fellowship","Surreal illustrations and dark punchlines.","https://pbfcomics.com/comics/feed/","https://pbfcomics.com/","/comics/",false,true),
+        new Source("catgirl","Cat and Girl","Deadpan conversations about art and life.","https://catandgirl.com/feed/","https://catandgirl.com/","",false,true),
+        new Source("cyanide","Cyanide & Happiness","Stick figures and dark, adult humor.","https://explosm.net/rss.xml","https://explosm.net/","/comics/",false,true),
+        new Source("turnoff","turnoff.us","Operating systems and developer humor.","https://turnoff.us/feed.xml","https://turnoff.us/","",false,true),
+        new Source("joytech","The Joy of Tech","Technology news in cartoons.","https://www.joyoftech.com/joyoftech/jotblog/","https://www.geekculture.com/joyoftech/","",false,false),
+        new Source("existential","Existential Comics","Philosophers in everyday situations.","https://existentialcomics.com/rss.xml","https://existentialcomics.com/","/comic/",false,false),
+        new Source("oatmeal","The Oatmeal","Illustrated humor and science stories.","https://theoatmeal.com/feed/rss","https://theoatmeal.com/","/comics/",false,false),
+        new Source("oots","The Order of the Stick","A continuing fantasy adventure with tabletop humor.","https://www.giantitp.com/comics/oots.rss","https://www.giantitp.com/comics/oots.html","oots",false,false)
     };
     private ComicEdition(){}
     private static SharedPreferences prefs(Context c){return SettingsStore.prefs(c);}
@@ -51,12 +66,16 @@ final class ComicEdition {
     static boolean needsRefresh(Context c){
         String day=LocalDate.now().toString();
         for(Source s:SOURCES)if(enabled(c,s)&&!day.equals(prefs(c).getString("daily_attempt_comic_"+s.id,"")))return true;
-        return false;
+        return MemeEdition.needsRefresh(c)||DailyReadings.needsRefresh(c);
     }
     static void refresh(Context c,boolean manual){
         ExecutorService pool=Executors.newFixedThreadPool(3);
         List<Future<?>> jobs=new ArrayList<>();
         for(Source s:SOURCES)if(enabled(c,s))jobs.add(pool.submit(()->refreshOne(c,s,manual)));
+        for(MemeEdition.Series s:MemeEdition.SERIES)if(s.enabled(c)&&!s.shortcut())
+            jobs.add(pool.submit(()->MemeEdition.refresh(c,s,manual)));
+        for(boolean horoscope:new boolean[]{true,false})if(DailyReadings.enabled(c,horoscope))
+            jobs.add(pool.submit(()->DailyReadings.refresh(c,horoscope,manual)));
         pool.shutdown();
         for(Future<?> f:jobs)try{f.get();}catch(Exception ignored){}
     }
@@ -66,7 +85,7 @@ final class ComicEdition {
         try{
             String today=LocalDate.now().toString();
             List<Story> feed;
-            try{feed=FeedReader.read(new SourceConfig(s.name,s.feed,s.home,"direct"));}
+            try{feed=FeedReader.read(new SourceConfig(s.name,s.feed,s.home,"comic"));}
             catch(Exception first){
                 if(!"penny".equals(s.id))throw first;
                 feed=FeedReader.read(new SourceConfig(s.name,"https://www.penny-arcade.com/rss.xml",s.home,"direct"));
@@ -83,6 +102,10 @@ final class ComicEdition {
                 String path=android.net.Uri.parse(st.url).getPath();
                 if(path==null||(!s.match.isEmpty()&&!path.contains(s.match)))continue;
                 if("sam".equals(s.id)&&!path.matches("/[0-9]+/?"))continue;
+                if(!isStrip(s,st))continue;
+                if(("gmg".equals(s.id)||"theycantalk".equals(s.id)) &&
+                        (st.title.contains("G-G on Facebook")||st.title.startsWith("https:")||st.title.equals("Photo")))
+                    st.title=s.name;
                 String key=comicKey(st.url);
                 if(key.isEmpty()||seen.contains(key)||!unique.add(key))continue;
                 candidates.add(st);
@@ -119,7 +142,17 @@ final class ComicEdition {
             prefs(c).edit().putString("comic_status_"+s.id,"Feed unavailable; open the original site.").apply();
         }finally{DailyRefresh.end(section);}
     }
-    private static String comicKey(String url){
+    static boolean isStrip(Source s,Story item){
+        String path=android.net.Uri.parse(item.url).getPath();
+        if(path==null||path.matches("(?i).*/(store|shop|announcements?|merch|events|kickstarter|blog)/.*"))return false;
+        String title=item.title.toLowerCase(Locale.US);
+        if(title.matches(".*\\b(kickstarter|shop update|holiday sale|store update|pre-order|preorder|announcement|book tour|best of 20\\d\\d|wrapped 20\\d\\d)\\b.*"))return false;
+        if("sqrt".equals(s.id))return android.net.Uri.parse(item.url).getQueryParameter("comic")!=null;
+        if("theycantalk".equals(s.id)&&item.imageUrl.isEmpty())return false;
+        return true;
+    }
+
+    static String comicKey(String url){
         android.net.Uri u=android.net.Uri.parse(url);
         // Some comic archives use query parameters as the strip identifier.
         return SavedNews.key(url)+(u.getEncodedQuery()==null?"":"?"+u.getEncodedQuery());
@@ -137,6 +170,10 @@ final class ComicEdition {
                     String raw=src.group(2).replace("&amp;","&");
                     String lower=raw.toLowerCase(Locale.US);
                     boolean known=switch(source.id){
+                        case "gmg","theycantalk" -> lower.contains("media.tumblr.com/")&&!lower.contains("avatar_");
+                        case "foxtrot","savage","warpeas","pbf","catgirl" -> lower.contains("/wp-content/uploads/")&&
+                                !lower.matches(".*(logo|avatar|banner|header|icon).*");
+                        case "sqrt" -> lower.contains("/garfield/comics/")||lower.startsWith("comics/");
                         case "penny" -> lower.contains("art.penny-arcade.com/photos/")||lower.contains("cdn.penny-arcade.com")&&lower.contains("comic");
                         case "cad" -> lower.contains("/comics/")||lower.contains("/comic/")||lower.contains("/wp-content/uploads/")&&tag.toLowerCase(Locale.US).contains("comic");
                         case "sam" -> lower.contains("/comics/")||lower.contains("/comic/");

@@ -274,6 +274,7 @@ public class MainActivity extends Activity {
         String html = edition.legacyHtml;
         if (!edition.settingsKey.isEmpty() || !edition.stories.isEmpty()) {
             java.util.List<Story> visible = new java.util.ArrayList<>(edition.stories);
+            if(!edition.location.zip.equals(SettingsStore.getLocation(this).zip))visible.clear();
             visible.removeIf(story -> SavedNews.moved(this, story.url));
             html = EditionBuilder.local(this,edition,visible);
         }

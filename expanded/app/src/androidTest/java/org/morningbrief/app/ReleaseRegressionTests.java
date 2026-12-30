@@ -30,6 +30,10 @@ public final class ReleaseRegressionTests extends Instrumentation {
                     && !FunniesPuzzles.readableComic(1000,400,true),"Preview opened in viewer");
             checkShelfMerge();
             checkLocalPersistence(getTargetContext());
+            checkLocalCards(getTargetContext());
+            checkNews();
+            checkLeisure();
+            checkLayout();
             result.putString("stream", "NewPaper regression checks passed");
             finish(Activity.RESULT_OK, result);
         } catch (Throwable failure) {
@@ -145,6 +149,96 @@ public final class ReleaseRegressionTests extends Instrumentation {
         } catch (IllegalStateException expected) {
             check(SettingsStore.readLocalEdition(context).timestamp == now, "Last good edition was lost");
         }
+    }
+
+    private static void checkLocalCards(Context context)throws Exception{
+        LocationInfo loc=new LocationInfo();
+        loc.zip="49503";loc.county="Kent County";loc.state="Michigan";
+        java.time.LocalDate day=java.time.LocalDate.of(2026,12,30);
+        org.json.JSONObject example=new org.json.JSONObject().put("week_end","2026-12-26T00:00:00.000")
+            .put("county","Kent").put("geography","Michigan").put("trend_source","HSA")
+            .put("ed_flu_level","High").put("ed_trends_influenza","Increasing").put("percent_visits_influenza","3.4");
+        org.json.JSONArray data=new org.json.JSONArray().put(example);
+        String local=LocalCards.html(loc,data,day,false);
+        check(local.contains("View local trends")&&local.contains("Kent County")&&local.contains("3.4%")
+            &&local.contains("Increasing")&&local.contains("—")&&!local.contains("Low"),"Incorrect local report");
+        check(LocalCards.query(loc,false).contains("county=Kent")&&!LocalCards.query(loc,false).contains(loc.zip),"Unexpected CDC location");
+        check(!LocalCards.usable(data,loc,false,day.plusDays(40)),"Stale report accepted");
+        check(!LocalCards.usable(data,loc,false,day.minusDays(7)),"Future report accepted");
+        String area=LocalCards.area(loc);
+        loc.zip="48201";loc.county="Wayne County";
+        check(!LocalCards.area(loc).equals(area)&&!LocalCards.usable(data,loc,false,day),"ZIP change kept previous county");
+        example.put("county","All").put("trend_source","State");
+        String statewide=LocalCards.html(loc,data,day,true);
+        check(statewide.contains("Statewide")&&statewide.contains("View statewide trends")&&statewide.contains("Cached"),
+            "Statewide fallback failed");
+        example.put("week_end","bad date");
+        check(!LocalCards.usable(data,loc,true,day),"Accepted invalid date");
+        check(LocalCards.html(loc,new org.json.JSONArray(),day,false).contains("No recent report"),"Missing data misrepresented");
+        SettingsStore.saveLocalSettings(context,loc,List.of(new SourceConfig("Local","https://example.org/feed","","direct")),
+            false,false,false,false);
+        SettingsStore.LocalEdition edition=SettingsStore.readLocalEdition(context);
+        for(int mask=0;mask<8;mask++){
+            SettingsStore.prefs(context).edit().putBoolean("local_weather",(mask&1)!=0).putBoolean("local_pollen",(mask&2)!=0)
+                .putBoolean("local_illness",(mask&4)!=0).commit();
+            String page=EditionBuilder.local(context,edition,List.of());
+            check(page.contains("class='weather-title'>WEATHER")==((mask&1)!=0),"Weather switch "+mask);
+            check(page.contains("pollen.com/forecast/current/pollen/48201")==((mask&2)!=0),"Pollen switch "+mask);
+            check(page.contains("Respiratory illness")==((mask&4)!=0),"Illness switch "+mask);
+        }
+    }
+    private static void checkNews(){
+        long stamp=java.time.ZonedDateTime.of(2026,12,30,8,15,0,0,java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        Story lead=new Story();lead.title="A photo and a <headline>";lead.source="Publisher";lead.publishedEpoch=stamp;
+        lead.url="https://example.org/lead";lead.imageUrl="https://example.org/image.jpg";
+        Story plain=new Story();plain.title="This long title has no photo and no date and should wrap the same way across sections";
+        plain.source="No time";plain.url="https://example.org/second";plain.also="A & B";
+        String first=null;
+        for(int section=0;section<3;section++){
+            String html=EditionBuilder.render(null,List.of(lead,plain),stamp,"dark",section,"","");
+            check(html.contains(ReaderStyle.cssLine(section,true)),"Missing section accent");
+            String body=html.substring(html.indexOf("<main>"));
+            check(first==null||first.equals(body),"Different story layouts");first=body;
+            check(body.contains("Publisher · Dec 30, 8:15 AM")&&body.contains(">No time</div>"),"Missing or invented time");
+            check(body.contains("Also reporting · A &amp; B")&&body.contains("&lt;headline&gt;")&&body.contains("class='lead-img'")
+                &&body.contains(">Read</a>")&&body.contains(">Save</a>"),"Missing story components");
+        }
+    }
+    private static void checkLeisure()throws Exception{
+        check(FunniesPuzzles.gameCount()==32,"Games missing");
+        check(ComicEdition.SOURCES.length==32,"Subscriptions missing");
+        String root="https://mezzacotta.net/garfield/?comic=";
+        check(!ComicEdition.comicKey(root+"1").equals(ComicEdition.comicKey(root+"2")),"Strip numbers collapsed");
+        String rss="<rss><channel><item><title></title><link>https://garfieldminusgarfield.net/post/123</link></item></channel></rss>";
+        SourceConfig source=new SourceConfig("Garfield Minus Garfield","https://garfieldminusgarfield.net/rss","","comic");
+        List<Story> items=FeedReader.parse(source,rss.getBytes(StandardCharsets.UTF_8),new URL(source.feedUrl));
+        check(items.size()==1&&source.name.equals(items.get(0).title),"Titleless strip missing");
+        Story post=new Story();post.url="https://imgur.com/gallery/ABCD";post.title="Random Stolen Meme Dump Sunday part 2";
+        Story start=new Story();start.url="https://imgur.com/gallery/WXYZ";start.title="Random Stolen Meme Dump Sunday part 1";
+        check(MemeEdition.pick(MemeEdition.SERIES[3],List.of(post,start))==start,"Multipart collection");
+        check(MemeEdition.pick(MemeEdition.SERIES[1],List.of(start))==null,"Unrelated collection");
+        check(DailyReadings.url(0).endsWith("sign=1")&&DailyReadings.url(11).endsWith("sign=12"),"Sign selection");
+        String preview="<div class='main-horoscope'><p>Dec 30, 2026 - A sample daily reading of sufficient length to check the date filter.</p></div>";
+        java.time.LocalDate date=java.time.LocalDate.of(2026,12,30);
+        check(DailyReadings.extract(preview,date,true).startsWith("A sample")&&DailyReadings.extract(preview,date.plusDays(1),true).isEmpty(),"Undated preview");
+    }
+    private void checkLayout(){
+        final java.util.concurrent.atomic.AtomicReference<Throwable> failure=new java.util.concurrent.atomic.AtomicReference<>();
+        runOnMainSync(()->{
+            try{
+                ReaderStyle style=new ReaderStyle(getTargetContext(),true,ReaderStyle.FEATURES);
+                for(float size:new float[]{14,24}){
+                    android.widget.TextView clear=style.action("Clear card",()->{});
+                    clear.setTextSize(size);
+                    int width=(int)Math.ceil(clear.getPaint().measureText("Clear card"))+style.dp(24);
+                    clear.layout(0,0,width,style.dp(48));
+                    check(clear.getText().toString().equals("Clear card"),"Roomy clear button");
+                    clear.layout(0,0,width-6,style.dp(48));
+                    check(clear.getText().toString().equals("Clear"),"Narrow clear button");
+                }
+            }catch(Throwable e){failure.set(e);}
+        });
+        if(failure.get()!=null)throw new AssertionError(failure.get());
     }
 
     private static void check(boolean condition, String message) {

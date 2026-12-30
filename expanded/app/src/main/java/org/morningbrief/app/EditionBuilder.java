@@ -89,8 +89,8 @@ final class EditionBuilder {
             groups.put("MICHIGAN", new ArrayList<>());
             groups.put("MORE TO KNOW", new ArrayList<>());
             for (Story s : remaining) {
-                String section = s.section == null || s.section.trim().isEmpty() ? "MORE TO KNOW" : s.section;
-                groups.computeIfAbsent(section, k -> new ArrayList<>()).add(s);
+                String groupName = s.section == null || s.section.trim().isEmpty() ? "MORE TO KNOW" : s.section;
+                groups.computeIfAbsent(groupName, k -> new ArrayList<>()).add(s);
             }
             for (Map.Entry<String, List<Story>> e : groups.entrySet()) {
                 if (e.getValue().isEmpty()) continue;
@@ -247,7 +247,7 @@ final class EditionBuilder {
             .lead-img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#555}.lead-copy{padding:14px 16px 17px}.source,.story-source{color:var(--muted)}.badge{display:inline-block;margin-left:6px;padding:2px 5px;border-radius:4px;background:var(--badge);font-size:.62rem;letter-spacing:.05em}.lead h2{font-size:clamp(1.7rem,6.5vw,2.4rem);line-height:1.05;margin:7px 0 9px}.lead h2 a,.read{color:var(--ink);text-decoration:none}.lead p{font:.875rem/1.45 system-ui,sans-serif;color:var(--summary);margin:0 0 12px}.read{font:700 .94rem system-ui,sans-serif}
             .contents{padding:4px 0 0;margin-top:18px;background:transparent;border:none;box-shadow:none}.inside-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}.inside-head h2{font-size:1.45rem;margin:0}.inside-head span{font:700 .72rem system-ui,sans-serif;color:var(--muted);letter-spacing:.05em}.section-head{border-bottom:2px solid var(--ink);padding:0 2px 7px;margin-top:22px}.section-head:first-of-type{margin-top:16px}.story-list{display:grid;gap:12px;padding-top:10px}.story{display:block;padding:14px 16px;background:var(--card);border-radius:14px;color:var(--ink)}.story-source{font-size:.66rem;margin-bottom:5px}.story-title{font-size:1.25rem;font-weight:700;line-height:1.2}.summary{font: .875rem/1.45 system-ui,sans-serif;color:var(--summary);margin-top:8px}.actions{display:flex;gap:8px;margin-top:12px}.action{flex:1;display:flex;justify-content:center;align-items:center;min-height:44px;border:1px solid var(--rule);border-radius:8px;background:var(--paper);color:var(--ink);font:700 .875rem system-ui,sans-serif;text-decoration:none}
             .empty{padding:18px}.empty p{margin-bottom:0}footer{text-align:center;color:var(--muted);font:.72rem system-ui,sans-serif;padding:20px 5px 0}
-            @media(min-width:720px){.front{grid-template-columns:1.4fr .9fr;align-items:start}}
+            .front,.story-list{grid-template-columns:minmax(0,1fr)}
             """;
     }
 }

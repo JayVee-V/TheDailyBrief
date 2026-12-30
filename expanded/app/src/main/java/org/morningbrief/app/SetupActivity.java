@@ -299,6 +299,8 @@ public class SetupActivity extends Activity {
             Toast.makeText(this, "Select at least one news source.", Toast.LENGTH_LONG).show();
             return;
         }
+        if(!currentZip.equals(SettingsStore.getLocation(this).zip)
+                ||(weather.isChecked()&&!LocalCards.weather(this)))update=true;
         try {
             SettingsStore.saveLocalSettings(this, resolvedLocation, allSources, sports.isChecked(), obits.isChecked(),
                 opinion.isChecked(), recipes.isChecked());

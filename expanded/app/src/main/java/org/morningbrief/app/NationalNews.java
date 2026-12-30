@@ -96,13 +96,15 @@ final class NationalNews {
     void showSettings(){
         MainActivity activity=(MainActivity)context;
         SettingsPage page=new SettingsPage(context,style);
-        page.section("News sources","Select the publications you want in National. Sources with no direct feed use Google News; other feeds can fall back to it. New sources are optional.");
-        for(int i=0;i<NAMES.length;i++){
-            final int index=i;
-            String delivery=URLS[i].isEmpty()||i==0?" · Via Google News":" · Publisher feed";
-            page.choice(NAMES[i],NOTES[i]+delivery,prefs().getBoolean("source_"+i,i<5),
-                checked->prefs().edit().putBoolean("source_"+index,checked).apply());
-        }
+        page.group("Choose publications",()->{
+            page.section("News sources","Select the publications you want in National. Sources with no direct feed use Google News; other feeds can fall back to it. New sources are optional.");
+            for(int i=0;i<NAMES.length;i++){
+                final int index=i;
+                String delivery=URLS[i].isEmpty()||i==0?" · Via Google News":" · Publisher feed";
+                page.choice(NAMES[i],NOTES[i]+delivery,prefs().getBoolean("source_"+i,i<5),
+                    checked->prefs().edit().putBoolean("source_"+index,checked).apply());
+            }
+        });
         page.section("Edition management","Automatic editions are checked once per day. Update manually when needed.");
         page.action(loading?"Updating…":"Update edition",()->{update(true);activity.closeSettings();});
         page.action("Source diagnostics",()->{

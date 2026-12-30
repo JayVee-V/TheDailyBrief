@@ -33,11 +33,29 @@ final class SettingsPage {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,style.dp(48));
         p.topMargin=style.dp(8);body.addView(style.action(label,run),p);
     }
+    void group(String name,Runnable choices){
+        TextView button=style.action(name+"  ▸",()->{});
+        LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,-2);
+        layout.topMargin=style.dp(8);layout.bottomMargin=style.dp(4);
+        button.setMinHeight(style.dp(48));
+        body.addView(button,layout);
+        int first=body.getChildCount();
+        choices.run();
+        int end=body.getChildCount();
+        for(int i=first;i<end;i++)body.getChildAt(i).setVisibility(android.view.View.GONE);
+        button.setOnClickListener(v->{
+            boolean open=!button.isSelected();
+            button.setSelected(open);
+            button.setText(name+(open?"  ▾":"  ▸"));
+            button.setContentDescription(name+(open?", expanded":", collapsed"));
+            for(int i=first;i<end;i++)body.getChildAt(i).setVisibility(open?android.view.View.VISIBLE:android.view.View.GONE);
+        });
+    }
     void choice(String name,String description,boolean checked,java.util.function.Consumer<Boolean> changed){
         Context c=style.context;
         LinearLayout row=new LinearLayout(c);row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(style.dp(12),style.dp(9),style.dp(4),style.dp(9));
-        row.setBackground(style.surface(style.panel,10,false));
+        row.setBackground(style.cardSurface());
         LinearLayout copy=new LinearLayout(c);copy.setOrientation(LinearLayout.VERTICAL);
         copy.addView(style.text(name,17,true,style.ink));
         TextView detail=style.text(description,13,false,style.muted);detail.setPadding(0,style.dp(4),0,0);copy.addView(detail);
