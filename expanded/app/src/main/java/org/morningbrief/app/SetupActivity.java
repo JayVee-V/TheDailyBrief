@@ -30,7 +30,7 @@ public class SetupActivity extends Activity {
     private TextView status;
     private LinearLayout sourceBox;
     private ProgressBar progress;
-    private CheckBox sports, obits, opinion, recipes;
+    private CheckBox sports, obits, opinion, recipes, weather, pollen, illness;
     private Spinner appearance;
     private LocationInfo resolvedLocation;
     private final List<CheckBox> sourceChecks = new ArrayList<>();
@@ -93,10 +93,24 @@ public class SetupActivity extends Activity {
         area = text("", 16, true);
         area.setPadding(0, dp(8), 0, dp(5));
         areaPanel.addView(area);
-        status = text("Enter a ZIP code. The app uses it for weather and source discovery; it stays stored on this device.", 14, false);
+        status = text("Enter a ZIP code to find your area, local news sources and forecast.", 14, false);
         status.setTextColor(mutedColor);
         areaPanel.addView(status);
         addPanel(root, areaPanel);
+
+        LinearLayout cards = sectionPanel();
+        cards.addView(label("LOCAL CARDS"));
+        weather=checkbox("Weather and air quality");
+        pollen=checkbox("Local pollen");
+        illness=checkbox("Respiratory illness trends");
+        weather.setChecked(LocalCards.weather(this));
+        pollen.setChecked(LocalCards.pollen(this));
+        illness.setChecked(LocalCards.illness(this));
+        cards.addView(weather); cards.addView(pollen); cards.addView(illness);
+        TextView privacy=text("Illness trends use CDC emergency department data for your county and state. Opening the pollen forecast sends your ZIP code to Pollen.com.",14,false);
+        privacy.setTextColor(mutedColor);
+        cards.addView(privacy);
+        addPanel(root,cards);
 
         LinearLayout newsPanel = sectionPanel();
         newsPanel.addView(label("LOCAL NEWS SOURCES"));
@@ -293,6 +307,10 @@ public class SetupActivity extends Activity {
             return;
         }
         String theme = appearance.getSelectedItemPosition() == 2 ? "dark" : (appearance.getSelectedItemPosition() == 1 ? "light" : "system");
+        SettingsStore.prefs(this).edit()
+            .putBoolean("local_weather",weather.isChecked())
+            .putBoolean("local_pollen",pollen.isChecked())
+            .putBoolean("local_illness",illness.isChecked()).apply();
         SettingsStore.saveTheme(this, theme);
         SettingsStore.setSetup(this, true);
         Scheduler.scheduleNext(this);

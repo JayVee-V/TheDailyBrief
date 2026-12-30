@@ -77,78 +77,21 @@ final class NationalNews {
         "Libertarian-oriented reporting and commentary"
     };
     private final Context context;
-    private final LinearLayout body;
-    private final boolean dark;
-    private final int ink, muted;
+    private final NewsView page;
     private final ReaderStyle style;
     private volatile boolean loading;
     private static final String[] DOMAINS = {"apnews.com/us-news", "npr.org", "pbs.org/newshour", "thehill.com", "propublica.org",
         "reuters.com/world/us", "bbc.com/news", "abcnews.com/US", "cbsnews.com/us", "nbcnews.com", "cnn.com/us", "foxnews.com/us", "usatoday.com", "theguardian.com/us-news", "washingtonpost.com", "nytimes.com", "politico.com", "axios.com", "csmonitor.com/USA", "stateline.org", "kffhealthnews.org", "themarshallproject.org", "insideclimatenews.org", "theconversation.com/us", "reason.com"};
     NationalNews(Context context, boolean dark) {
-        this.context = context; this.dark = dark;
-        style = new ReaderStyle(context,dark);
-        ink = style.ink; muted = style.muted;
-        ScrollView scroll = new ScrollView(context);
-        body = new LinearLayout(context);
-        body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(style.dp(16), style.dp(16), style.dp(16), style.dp(28));
-        body.setBackgroundColor(style.paper);
-        scroll.setFillViewport(true);
-        scroll.addView(body);
-        this.scroll = scroll;
+        this.context = context;
+        style = new ReaderStyle(context,dark,ReaderStyle.NATIONAL);
+        page = new NewsView(context,"National",this::render);
     }
-    private final ScrollView scroll;
-    View view() { return scroll; }
-    private android.content.SharedPreferences prefs() { return context.getSharedPreferences(PREF, 0); }
-    private TextView text(String value, int size, boolean bold) {
-        TextView v = new TextView(context);
-        v.setText(value); v.setTextSize(size); v.setTextColor(ink);
-        v.setPadding(0, 8, 0, 8);
-        if (bold) v.setTypeface(android.graphics.Typeface.SERIF, 1);
-        return v;
-    }
+    View view() { return page; }
+    private android.content.SharedPreferences prefs() { return context.getSharedPreferences(PREF,0); }
     void render() {
-        int oldY=scroll.getScrollY();
-        body.removeAllViews();
-        long updated = prefs().getLong("updated", 0);
-        body.addView(text(updated == 0 ? "No edition yet" :
-            "Edition: " + new SimpleDateFormat("EEE, MMM d · h:mm a", Locale.US).format(new Date(updated))
-            + (!sameDay(updated,System.currentTimeMillis()) ? " · Cached / older edition" : ""), 12, false));
-        long checked=prefs().getLong("checked",0);
-        String outcome=prefs().getString("outcome","");
-        if(loading) body.addView(style.text("Updating national edition…",13,false,muted));
-        else if(!outcome.isEmpty()) {
-            String when=checked==0?"":" · Checked "+new SimpleDateFormat("EEE, MMM d · h:mm a",Locale.US).format(new Date(checked));
-            TextView note=style.text(outcome+when,13,false,muted);
-            note.setPadding(0,0,0,style.dp(12));body.addView(note);
-        }
-        try {
-            JSONArray entries = new JSONArray(prefs().getString("stories", "[]"));
-            boolean lead=true;
-            for(int i=0;i<entries.length();i++){
-                JSONObject item=entries.getJSONObject(i);
-                final String url=item.optString("url");
-                if(SavedNews.moved(context,url))continue;
-                String source=item.optString("source");
-                long published=item.optLong("time",0);
-                if(published>0)source+=" · "+new SimpleDateFormat("MMM d, h:mm a",Locale.US).format(new Date(published));
-                String also=item.optString("also");
-                String summary=item.optString("summary");
-                if(!also.isEmpty())summary+=(summary.isEmpty()?"":"\n\n")+"Also reporting: "+also;
-                body.addView(style.illustrated(item.optString("image"),source,item.optString("title"),summary,lead,"Read",()->open(url),"Save",()->{
-                    if(SavedNews.save(context,item.optString("source"),item.optString("title"),item.optString("summary"),url,item.optLong("time"),"National")){
-                        android.widget.Toast.makeText(context,"Moved to Features",android.widget.Toast.LENGTH_SHORT).show();render();
-                    }else android.widget.Toast.makeText(context,"Unable to save article",android.widget.Toast.LENGTH_SHORT).show();
-                }));
-                lead=false;
-            }
-            if(lead&&!loading)body.addView(style.text("No stories to display in this edition. Use Settings to check sources or manually update.",16,false,muted));
-        }catch(Exception ignored){}
-        if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
-        if (!loading) update(false);
-    }
-    private void open(String url) {
-        try { context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch(Exception ignored){}
+        page.display(EditionBuilder.news(context,prefs(),ReaderStyle.NATIONAL,loading));
+        if(!loading)update(false);
     }
     void showSettings(){
         MainActivity activity=(MainActivity)context;

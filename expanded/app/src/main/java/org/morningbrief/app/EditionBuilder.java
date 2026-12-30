@@ -15,9 +15,49 @@ final class EditionBuilder {
 
     static String build(LocationInfo loc, WeatherData weather, List<Story> stories,
                         boolean weatherFresh, long builtAt, String theme) {
+        return render(loc,stories,builtAt,theme,ReaderStyle.LOCAL,weatherCard(weather,weatherFresh),"");
+    }
+
+    static String local(android.content.Context context,SettingsStore.LocalEdition edition,List<Story> stories){
+        LocationInfo current=SettingsStore.getLocation(context);
+        boolean same=current.zip.equals(edition.location.zip);
+        String extras=LocalCards.weather(context)?weatherCard(same?edition.weather:null,edition.weatherFresh):"";
+        if(LocalCards.pollen(context))extras+=pollenCard(current.zip);
+        if(LocalCards.illness(context))extras+=LocalCards.report(context,current);
+        return render(current,stories,edition.timestamp,SettingsStore.theme(context),ReaderStyle.LOCAL,extras,"");
+    }
+
+    static String news(android.content.Context c,android.content.SharedPreferences p,int section,boolean loading){
+        long stamp=p.getLong("updated",0),checked=p.getLong("checked",0);
+        String status=loading?"Updating edition…":p.getString("outcome","");
+        if(!loading && !status.isEmpty() && checked>0)status+=" · Checked "+publication(checked);
+        List<Story> articles=new ArrayList<>();
+        try {
+            org.json.JSONArray cached=new org.json.JSONArray(p.getString("stories","[]"));
+            for(int i=0;i<cached.length();i++){
+                org.json.JSONObject item=cached.optJSONObject(i);
+                if(item==null)continue;
+                Story story=new Story();
+                story.url=item.optString("url");
+                if(!story.url.startsWith("https://")||SavedNews.moved(c,story.url))continue;
+                story.source=item.optString("source");
+                story.title=item.optString("title");
+                story.summary=item.optString("summary");
+                story.imageUrl=item.optString("image");
+                story.publishedEpoch=item.optLong("time",0);
+                story.also=item.optString("also");
+                story.section=section==ReaderStyle.NATIONAL?"NATIONAL":"WORLD";
+                articles.add(story);
+            }
+        } catch(org.json.JSONException badCache){status="Unable to load this edition. Update it in Settings.";}
+        return render(null,articles,stamp,SettingsStore.theme(c),section,"",status);
+    }
+
+    static String render(LocationInfo loc,List<Story> stories,long builtAt,String theme,int section,
+                         String extras,String status){
         ZoneId zone;
-        try { zone = ZoneId.of(loc.timezone); } catch (Exception e) { zone = ZoneId.systemDefault(); }
-        String date = ZonedDateTime.ofInstant(Instant.ofEpochMilli(builtAt), zone)
+        try { zone = loc==null?ZoneId.systemDefault():ZoneId.of(loc.timezone); } catch (Exception e) { zone = ZoneId.systemDefault(); }
+        String date = builtAt<=0?"No edition yet":ZonedDateTime.ofInstant(Instant.ofEpochMilli(builtAt), zone)
                 .format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US));
 
         Story lead = stories.isEmpty() ? null : stories.get(0);
@@ -29,15 +69,15 @@ final class EditionBuilder {
         h.append("<!doctype html><html class='theme-").append(safeTheme).append("'><head>")
          .append("<meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
          .append("<meta name='color-scheme' content='").append(colorScheme).append("'>")
-         .append("<style>").append(css()).append("</style></head><body><main>")
+         .append("<style>").append(css()).append(accent(section)).append("</style></head><body><main>")
          .append("<header class='site-header'><div class='date'>")
          .append(esc(date.toUpperCase(Locale.US))).append("</div></header>");
 
+        if(!status.isEmpty())h.append("<div class='status'>").append(esc(status)).append("</div>");
         h.append("<section class='front'>");
         if (lead != null) h.append(marked(lead, leadCard(lead)));
-        else h.append("<section class='card empty'><b>No stories cleared today’s editorial cutoff.</b><p>Weather will still refresh when possible. The app will check again at the next refresh.</p></section>");
-        h.append(weatherCard(weather, weatherFresh, loc.zip));
-        h.append("</section>");
+        else h.append("<section class='card empty'><b>No stories in this edition.</b><p>Check sources or update the edition in Settings.</p></section>");
+        h.append(extras).append("</section>");
 
         if (!remaining.isEmpty()) {
             h.append("<section class='card contents'><div class='inside-head'><h2>Today’s brief</h2><span>")
@@ -61,15 +101,16 @@ final class EditionBuilder {
             h.append("</section>");
         }
 
-        h.append("<footer>Built on this phone · ")
-         .append(esc(loc.label())).append(" · ")
+        if(builtAt>0)h.append("<footer>Built on this phone · ")
+         .append(loc==null?"":esc(loc.label())+" · ")
          .append(esc(ZonedDateTime.ofInstant(Instant.ofEpochMilli(builtAt), zone)
                  .format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))))
-         .append("</footer></main></body></html>");
+         .append("</footer>");
+        h.append("</main></body></html>");
         return h.toString();
     }
 
-    private static String weatherCard(WeatherData w, boolean fresh, String zip) {
+    private static String weatherCard(WeatherData w, boolean fresh) {
         if (w == null || !w.available) {
             return "<section class='card weather'><div class='weather-title'>WEATHER</div><p>Weather unavailable.</p></section>";
         }
@@ -97,16 +138,26 @@ final class EditionBuilder {
             }
             h.append("</div>");
         }
-        h.append("<div class='section-label with-rule'>AIR &amp; HEALTH</div><div class='conditions'>");
+        h.append("<div class='section-label with-rule'>AIR &amp; CONDITIONS</div><div class='conditions'>");
         if (w.uv >= 0) h.append("Peak UV ").append(w.uv).append(" &nbsp; ");
         if (w.wind >= 0) h.append("Max wind ").append(w.wind).append(" mph");
         if (w.aqi >= 0) h.append("<br>US AQI <b>").append(w.aqi).append("</b> · ").append(esc(w.airTime))
                 .append("<br><small>CAMS via Open-Meteo</small>");
-        h.append("</div><div class='actions'>");
-        if (zip != null && zip.matches("[0-9]{5}"))
-            h.append("<a class='action' href='https://www.pollen.com/forecast/current/pollen/").append(zip).append("'>Local pollen</a>");
-        h.append("<a class='action' href='https://www.cdc.gov/respiratory-viruses/data/activity-levels.html'>Flu &amp; RSV ↗</a></div></section>");
-        return h.toString();
+        return h.append("</div></section>").toString();
+    }
+
+    static String pollenCard(String zip) {
+        if(zip==null||!zip.matches("[0-9]{5}"))return "";
+        return "<section class='card weather'><div class='weather-title'>Local pollen · "+zip+"</div>"
+            +"<a class='action' href='https://www.pollen.com/forecast/current/pollen/"+zip+"'>View pollen forecast ↗</a></section>";
+    }
+
+    private static String publication(long epoch){
+        return Instant.ofEpochMilli(epoch).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("MMM d, h:mm a",Locale.US));
+    }
+    private static String byline(Story s){
+        return esc(s.source)+(s.publishedEpoch>0?" · "+esc(publication(s.publishedEpoch)):"")+sourceBadge(s);
     }
 
     private static String leadCard(Story s) {
@@ -114,7 +165,7 @@ final class EditionBuilder {
         if (s.imageUrl.startsWith("https://")) {
             h.append("<img class='lead-img' src='").append(attr(s.imageUrl)).append("' alt='' loading='lazy'>");
         }
-        h.append("<div class='lead-copy'><div class='source'>").append(esc(s.source)).append(sourceBadge(s)).append("</div>")
+        h.append("<div class='lead-copy'><div class='source'>").append(byline(s)).append("</div>")
          .append("<h2><a href='").append(attr(s.url)).append("'>").append(esc(s.title)).append("</a></h2>");
         if (!s.summary.trim().isEmpty()) h.append("<p>").append(esc(trimSummary(s.summary, 420))).append("</p>");
         h.append(actions(s)).append("</div></section>");
@@ -130,14 +181,15 @@ final class EditionBuilder {
             .appendQueryParameter("url",s.url).appendQueryParameter("title",s.title)
             .appendQueryParameter("source",s.source).appendQueryParameter("summary",s.summary)
             .appendQueryParameter("date",Long.toString(s.publishedEpoch)).build();
-        return "<div class='actions'><a class='action' href='"+attr(s.url)+"'>Read</a><a class='action' href='"+attr(save.toString())+"'>Save</a></div>";
+        String related=s.also.isEmpty()?"":"<div class='related'>Also reporting · "+esc(s.also)+"</div>";
+        return related+"<div class='actions'><a class='action' href='"+attr(s.url)+"'>Read</a><a class='action' href='"+attr(save.toString())+"'>Save</a></div>";
     }
 
     private static String storyCard(Story s) {
         StringBuilder h = new StringBuilder("<article class='story'>");
         if (s.imageUrl.startsWith("https://"))
             h.append("<img class='story-img' loading='lazy' referrerpolicy='no-referrer' alt='' src='").append(attr(s.imageUrl)).append("'>");
-        h.append("<div class='story-source'>").append(esc(s.source)).append(sourceBadge(s)).append("</div>")
+        h.append("<div class='story-source'>").append(byline(s)).append("</div>")
          .append("<div class='story-title'>").append(esc(s.title)).append("</div>");
         if (!s.summary.trim().isEmpty()) h.append("<div class='summary'>").append(esc(trimSummary(s.summary, 210))).append("</div>");
         h.append(actions(s)).append("</article>");
@@ -156,13 +208,29 @@ final class EditionBuilder {
         return s.substring(0, max - 1).replaceAll("\\s+\\S*$", "").trim() + "…";
     }
 
-    private static String esc(String s) {
+    static String esc(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
     private static String attr(String s) { return esc(s); }
+
+    private static String accent(int section){
+        String dark=ReaderStyle.cssLine(section,true),light=ReaderStyle.cssLine(section,false);
+        return ":root{--accent:"+light+"}html.theme-dark{--accent:"+dark+"}"
+                +"@media(prefers-color-scheme:dark){html.theme-system{--accent:"+dark+"}}"
+                +".card:not(.contents),.story{border:1px solid var(--accent)}"
+                +".related,.status{font:.8rem/1.4 system-ui,sans-serif;color:var(--muted);margin:8px 0 12px}"
+                +".story,.lead-copy,.status{overflow-wrap:anywhere}"
+                +".illness{font:.86rem/1.5 system-ui,sans-serif}.illness table{width:100%;border-collapse:collapse}"
+                +".illness td,.illness th{padding:6px 1px;text-align:right;border-top:1px solid var(--rule)}"
+                +".illness th:first-child,.illness td:first-child{text-align:left}"
+                +".illness summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:700}"
+                +".illness a,.illness small{color:var(--muted)}.illness details{overflow-x:auto}"
+                +".illness .bar{display:block;height:3px;background:var(--accent);margin:3px 0 0 auto}"
+                +"@media(max-width:340px){.forecast-grid{grid-template-columns:repeat(2,1fr)}}";
+    }
 
     private static String css() {
         return """

@@ -177,7 +177,7 @@ final class WeekendReading {
 
     WeekendReading(MainActivity activity, boolean dark) {
         this.activity = activity;
-        style = new ReaderStyle(activity,dark);
+        style = new ReaderStyle(activity,dark,ReaderStyle.FEATURES);
         ink = dark ? Color.rgb(240,239,232) : Color.rgb(17,17,17);
         muted = dark ? Color.rgb(184,184,176) : Color.rgb(88,88,82);
         background = dark ? Color.rgb(16,17,15) : Color.rgb(250,250,246);
@@ -294,13 +294,6 @@ final class WeekendReading {
         if(bold)t.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);
         return t;
     }
-    private GradientDrawable panel(int color) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(dp(14));
-        return d;
-    }
-
     private void openArticle(Card card) {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(card.url))); }
         catch (Exception e) { Toast.makeText(activity, "Unable to open article", Toast.LENGTH_SHORT).show(); }
@@ -323,37 +316,37 @@ final class WeekendReading {
         java.util.Set<String> savedKeys=new java.util.HashSet<>();
         for(JSONObject item:saved)savedKeys.add(SavedNews.key(item.optString("url")));
         list.removeIf(c->savedKeys.contains(SavedNews.key(c.url)));
-        TextView help = text((list.size()+saved.size()) + " articles waiting · Your choices, your pace", 13, false, muted);
+        TextView help = text((list.size()+saved.size()) + ((list.size()+saved.size())==1?" article waiting":" articles waiting"), 13, false, muted);
         help.setPadding(0, dp(6), 0, dp(20));
         column.addView(help);
 
         if (list.isEmpty() && saved.isEmpty()) {
-            TextView empty = text("Nothing on your shelf yet. Select a few sources, then collect articles to read whenever you like.", 16, false, muted);
-            empty.setPadding(dp(12), dp(24), dp(12), dp(24));
-            empty.setBackground(panel(uiPanel()));
-            column.addView(empty);
+            boolean enabled=feeds().stream().anyMatch(f->f.enabled);
+            String action=busy?"Collecting…":enabled?"Get new stories":"Choose sources";
+            column.addView(style.card("Features",enabled?"You’re all caught up.":"Choose your reading sources",
+                    enabled?"":"Select a publication to start collecting stories.",false,action,()->{
+                        if(busy)return;
+                        if(enabled)collect();else showSettings();
+                    },null,null));
         }
         for(JSONObject item:saved){
             String url=item.optString("url");
             column.addView(style.card("Saved from "+item.optString("section")+" · "+item.optString("source"),
                 item.optString("title"),item.optString("summary"),false,"Read",()->{
                     openArticle(new Card(item.optString("source"),item.optString("title"),item.optString("summary"),url,item.optLong("date")));
-                },"Close",()->{
+                },"Clear card",()->{
                     SavedNews.close(activity,url);
                     List<Card> remaining=cards();remaining.removeIf(c->SavedNews.key(c.url).equals(SavedNews.key(url)));saveCards(remaining);
                     Set<String> ids=dismissed();ids.add(id(url));saveDismissed(ids);render();
                 }));
         }
         for(Card c:list){
-            column.addView(style.illustrated(c.image,c.source,c.title,c.summary,false,"Read",()->openArticle(c),"Close",()->dismiss(c)));
+            column.addView(style.illustrated(c.image,c.source,c.title,c.summary,false,"Read",()->openArticle(c),"Clear card",()->dismiss(c)));
         }
         sc.addView(column);
         screen.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
         if(oldY>0)sc.post(()->sc.scrollTo(0,oldY));
     }
-    private int uiPanel() { return background == Color.rgb(16,17,15)
-            ? Color.rgb(37,39,37) : Color.rgb(239,239,233); }
-
     private void dismiss(Card card) {
         List<Card> list=cards();
         list.removeIf(c->id(c.url).equals(id(card.url)));

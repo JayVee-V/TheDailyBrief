@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     private static final int PAGE_WEEKEND = 3;
     private static final int PAGE_FUNNIES = 4;
 
-    private WebView web;
+    private NewsView web;
     private FunniesPuzzles funnies;
     private WeekendReading weekend;
     private NationalNews national;
@@ -60,6 +60,7 @@ public class MainActivity extends Activity {
         boolean force=getIntent().getBooleanExtra("update_after_theme",false);
         getIntent().removeExtra("update_after_theme");
         refresh(force);
+        if(force)refreshIllness(true);
     }
 
     private void buildUi() {
@@ -121,40 +122,7 @@ public class MainActivity extends Activity {
         progressStatus.setVisibility(View.GONE);
         root.addView(progressStatus, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        web = new WebView(this);
-        web.setBackgroundColor(background);
-        // Edition documents carry a CSP that blocks author scripts and frames.
-        // JavaScript is used for the app's in-place edition updates.
-        web.getSettings().setJavaScriptEnabled(true);
-        web.getSettings().setLoadsImagesAutomatically(true);
-        web.getSettings().setDomStorageEnabled(false);
-        web.getSettings().setBuiltInZoomControls(false);
-        web.setWebViewClient(new WebViewClient() {
-            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                if (uri == null || !request.isForMainFrame()) return true;
-                if ("https".equals(uri.getScheme()) && "morningbrief.local".equals(uri.getHost())) {
-                    if ("/save".equals(uri.getPath())) {
-                        long date=0;
-                        try {date=Long.parseLong(uri.getQueryParameter("date"));}catch(Exception ignored){}
-                        boolean saved=SavedNews.save(MainActivity.this,uri.getQueryParameter("source"),uri.getQueryParameter("title"),
-                            uri.getQueryParameter("summary"),uri.getQueryParameter("url"),date,"Local");
-                        Toast.makeText(MainActivity.this,saved?"Moved to Features":"Unable to save article",Toast.LENGTH_SHORT).show();
-                        if (saved) updateLocalAfterSave();
-                        return true;
-                    }
-                    return true;
-                }
-                if (!"https".equals(uri.getScheme()) && !"http".equals(uri.getScheme())) return true;
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
-                    return true;
-                } catch (Exception e) {
-                    Toast.makeText(MainActivity.this, "Unable to open article", Toast.LENGTH_SHORT).show();
-                    return true;
-                }
-            }
-        });
+        web = new NewsView(this, "Local", this::loadCached);
 
         pages = new FrameLayout(this);
         pages.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -216,8 +184,8 @@ public class MainActivity extends Activity {
         for(int i=0;i<tabButtons.length;i++){
             boolean active=i==currentPage;
             tabButtons[i].setSelected(active);
-            tabButtons[i].setBackground(readerStyle.surface(active?readerStyle.ink:readerStyle.paper,8,true));
-            tabButtons[i].setTextColor(active?readerStyle.paper:readerStyle.ink);
+            tabButtons[i].setBackground(readerStyle.surface(active?ReaderStyle.tab(i):readerStyle.paper,8,!active));
+            tabButtons[i].setTextColor(active?ReaderStyle.tabInk(i):readerStyle.ink);
         }
     }
 
@@ -232,7 +200,7 @@ public class MainActivity extends Activity {
         world.view().setVisibility(page == PAGE_WORLD ? View.VISIBLE : View.GONE);
         funnies.view().setVisibility(page == PAGE_FUNNIES ? View.VISIBLE : View.GONE);
         weekend.view().setVisibility(page == PAGE_WEEKEND ? View.VISIBLE : View.GONE);
-        if (page == PAGE_MORNING) { loadCached();refresh(false); }
+        if (page == PAGE_MORNING) { loadCached();refreshIllness(false);refresh(false); }
         else if (page == PAGE_NATIONAL) national.render();
         else if (page == PAGE_WORLD) world.render();
         else if (page == PAGE_FUNNIES) funnies.render();
@@ -284,11 +252,13 @@ public class MainActivity extends Activity {
         }
         if(returningFromLocalSettings){
             returningFromLocalSettings=false;
+            loadCached();
+            refreshIllness(pendingLocalUpdate);
             if(pendingLocalUpdate){pendingLocalUpdate=false;refresh(true);}
             return;
         }
         if(settingsPage!=null)return;
-        if (currentPage == PAGE_MORNING) { loadCached(); refresh(false); }
+        if (currentPage == PAGE_MORNING) { loadCached(); refreshIllness(false); refresh(false); }
         else if (currentPage == PAGE_NATIONAL) national.render();
         else if (currentPage == PAGE_WORLD) world.render();
         else if (currentPage == PAGE_FUNNIES) funnies.render();
@@ -296,32 +266,7 @@ public class MainActivity extends Activity {
     }
 
     private void loadCached() {
-        showLocalEdition(localEditionHtml());
-    }
-
-    private void showLocalEdition(String html) {
-        // Apply the policy to cached editions from older app versions as well.
-        String policy = "<meta http-equiv='Content-Security-Policy' "
-            + "content=\"default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline'; "
-            + "base-uri 'none'; form-action 'none'\">";
-        html = html.contains("<head>") ? html.replaceFirst("<head>", "<head>" + policy)
-            : html.replaceFirst("<html>", "<html><head>" + policy + "</head>");
-        web.loadDataWithBaseURL("https://morningbrief.local/", html, "text/html", "UTF-8", null);
-    }
-
-    private void updateLocalAfterSave() {
-        String html = localEditionHtml();
-        String script = "(function(){"
-            + "const current = document.querySelector('main');"
-            + "if (location.origin !== 'https://morningbrief.local' || !current) return;"
-            + "const next = new DOMParser().parseFromString(" + org.json.JSONObject.quote(html)
-            + ", 'text/html').querySelector('main');"
-            + "if (!next) return;"
-            + "const y = window.scrollY;"
-            + "current.replaceWith(next);"
-            + "window.scrollTo(0, y);"
-            + "})();";
-        web.evaluateJavascript(script, null);
+        web.display(localEditionHtml());
     }
 
     private String localEditionHtml() {
@@ -330,8 +275,7 @@ public class MainActivity extends Activity {
         if (!edition.settingsKey.isEmpty() || !edition.stories.isEmpty()) {
             java.util.List<Story> visible = new java.util.ArrayList<>(edition.stories);
             visible.removeIf(story -> SavedNews.moved(this, story.url));
-            html = EditionBuilder.build(edition.location, edition.weather, visible, edition.weatherFresh,
-                edition.timestamp, SettingsStore.theme(this));
+            html = EditionBuilder.local(this,edition,visible);
         }
         html = html.replace("<h1>THE MORNING BRIEF</h1>", "").replace("<h1>The Morning Brief</h1>", "");
         cachedSupportsTheme = html.contains("theme-") && html.contains("--page:");
@@ -349,6 +293,12 @@ public class MainActivity extends Activity {
         return SavedNews.hideMoved(this, html);
     }
 
+    private void refreshIllness(boolean manual){
+        LocalCards.refresh(this,manual,()->runOnUiThread(()->{
+            if(!isFinishing()&&!isDestroyed())loadCached();
+        }));
+    }
+
     private void refresh(boolean userRequested) {
         if (refreshing || !DailyRefresh.begin(this, DailyRefresh.LOCAL, userRequested, SettingsStore.lastRefresh(this))) return;
         refreshing = true;
@@ -363,7 +313,7 @@ public class MainActivity extends Activity {
                     if (userRequested || r.failedSources > 0 || !r.weatherFresh) {
                         String msg = "Updated · " + r.storyCount + " stories";
                         if (r.failedSources > 0) msg += " · " + r.failedSources + " feed(s) unavailable";
-                        if (!r.weatherFresh) msg += " · cached weather";
+                        if (LocalCards.weather(this) && !r.weatherFresh) msg += " · cached weather";
                         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
                     }
                 });

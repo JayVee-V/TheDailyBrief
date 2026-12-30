@@ -48,6 +48,7 @@ final class Story {
     String url = "";
     String summary = "";
     String imageUrl = "";
+    String also = "";
     long publishedEpoch = 0L;
     boolean cached = false;
     double editorialScore = 0;
