@@ -1,0 +1,36 @@
+name: Check public edition sources
+on:
+  push:
+    branches: ['feature/newpaper-v090-test3']
+    paths: ['.github/workflows/check-sources.yml']
+permissions: {}
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Report public feed availability and geographic labels
+        run: |
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import urllib.request as http, xml.etree.ElementTree as ET, json, re
+          urls = ["https://garfieldminusgarfield.net/rss","https://mezzacotta.net/garfield/rss.xml","https://foxtrot.com/feed/","https://theycantalk.com/rss","https://www.savagechickens.com/feed","https://warandpeas.com/feed/","https://feeds.feedburner.com/wondermark","https://pbfcomics.com/comics/feed/","https://catandgirl.com/feed/","https://explosm.net/rss.xml","https://turnoff.us/feed.xml","https://www.joyoftech.com/joyoftech/jotblog/","https://existentialcomics.com/rss.xml","https://theoatmeal.com/feed/rss","https://www.giantitp.com/comics/oots.rss","https://thunderdungeon.com/category/daily/feed/","https://thunderdungeon.com/category/nerd-memes/feed/","https://pleated-jeans.com/category/pic-dumps/feed/","https://icanhas.cheezburger.com/rss","https://icanhas.cheezburger.com/tag/lolcats","https://www.biblegateway.com/devotionals/morning-and-evening/today","https://www.horoscope.com/us/horoscopes/general/horoscope-general-daily-today.aspx?sign=1","https://imgur.com/user/deafkitten/posts","https://www.thefarside.com/","https://data.cdc.gov/resource/rdmq-nq56.json?geography=Michigan&county=Kent&$order=week_end%20DESC&$limit=1","https://data.cdc.gov/resource/rdmq-nq56.json?geography=Michigan&$select=trend_source,county,fips&$where=trend_source%3D%27State%27&$limit=1","https://data.cdc.gov/resource/rdmq-nq56.json?geography=Michigan&$select=trend_source,count(*)&$group=trend_source"]
+          def check(url):
+              try:
+                  with http.urlopen(http.Request(url,headers={'User-Agent':'MorningBrief/0.1 (+Android; local news reader)'}),timeout=15) as res:
+                      data = res.read(2400000)
+                  if url.startswith("https://data.cdc.gov/"):
+                      rows=json.loads(data)
+                      print('CDC',str(rows[0] if rows else [])[:850],flush=True)
+                      return
+                  try:
+                      tree=ET.fromstring(data)
+                      items=tree.findall('.//item') or tree.findall('.//{*}entry')
+                      print('Feed',url,len(items), [str(x.findtext('{*}link') or '')[:100] for x in items[:2]],flush=True)
+                  except ET.ParseError:
+                      print('Page',url,len(data),str(re.findall(b'<title>(.*?)</title>',data,re.S)[:1])[:100],flush=True)
+              except Exception as e:
+                  print('Unavailable',url,str(e)[:130],flush=True)
+          with ThreadPoolExecutor(5) as pool:
+              list(pool.map(check,urls))
+          PY
